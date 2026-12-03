@@ -7,7 +7,7 @@ It builds on `travel.md`'s decisions 1-3, and its links into `travel.md` resolve
 
 The Collective is a network of independent practitioners who choose to practice together, in circles
 of at least three. This is my paraphrase of its founding document, which is private; nothing here
-quotes it or links it. Its law lives in a written covenant, never in a founder or any one person.
+links it. Its law lives in a written covenant, never in a founder or any one person.
 Entry costs attention, never money, and money never buys standing. Exit is a fork: a member can always
 leave, and a healthy fork takes a new name and credits its source. There is no root: authority rests
 with a rotating quorum, and anyone can fork around a rogue node. A circle's right to carry the name
