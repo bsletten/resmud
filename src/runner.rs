@@ -81,9 +81,8 @@
 use std::sync::Arc;
 
 use ikigai_core::{
-    ActionSpec, ArgRef, ArgSpec, AsyncFnEndpoint, Description, EndpointSpace, Error, Exact,
-    FailureClass, Fallback, FnEndpoint, Invocation, ReprType, Representation, Request, Result,
-    Verb,
+    ActionSpec, ArgRef, ArgSpec, AsyncFnEndpoint, Description, Error, FailureClass, Invocation,
+    Request, Result, Verb,
 };
 use serde_json::json;
 
@@ -321,63 +320,6 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     }
 }
 
-/// Step 5: the realm's shapes against one candidate atom, in a corridor that holds only the
-/// candidate, the shapes and the query module. Each violation is one line, after one line
-/// for each construct the shapes use that the check cannot read (the stored `unsupported`
-/// query, over the shapes alone).
-async fn violations(
-    inv: &Invocation<'_>,
-    shapes: Vec<u8>,
-    candidate: String,
-) -> Result<Vec<String>> {
-    let turtle = || ReprType::new("text/turtle").with_param("charset", "utf-8");
-    let data = candidate.into_bytes();
-    let corridor_id = Representation::new(turtle(), data.clone()).content_id();
-    let corridor = EndpointSpace::new()
-        // Uncacheable on purpose: the candidate is this call's, so nothing read from it may
-        // be kept for the next one.
-        .bind(
-            Exact::new("urn:resmud:candidate:data"),
-            FnEndpoint::new("resmud-candidate", move |_| {
-                Ok(Representation::new(turtle(), data.clone()))
-            }),
-        )
-        .bind(
-            Exact::new("urn:resmud:candidate:shape"),
-            FnEndpoint::new("resmud-candidate-shape", move |_| {
-                Ok(Representation::new(turtle(), shapes.clone()))
-            }),
-        );
-    let unsupported = read_text(inv, "urn:resmud:query:id:unsupported").await?;
-    let query = read_text(inv, "urn:resmud:query:id:validate").await?;
-    let confined = inv.confine(
-        iri(&format!("urn:resmud:corridor:candidate:{corridor_id}")),
-        Arc::new(Fallback::new(vec![
-            Arc::new(corridor),
-            Arc::new(ikigai_sparql::space()),
-        ])),
-    );
-    // A shape the check cannot read refuses every write, so its lines come first. Two
-    // stored queries, joined here, because one stored query cannot run another.
-    let mut lines = select(
-        &confined,
-        ArgRef::Inline(unsupported.into_bytes()),
-        "urn:resmud:candidate:shape",
-        json!({}),
-    )
-    .await?;
-    lines.extend(
-        select(
-            &confined,
-            ArgRef::Inline(query.into_bytes()),
-            "urn:resmud:candidate:data urn:resmud:candidate:shape",
-            json!({}),
-        )
-        .await?,
-    );
-    Ok(lines)
-}
-
 /// Step 5's guard for `atom`, an atom of where things are that `holder` holds things in by
 /// `how`: refuse, as `Conflict` and before anything is written, a plan that places a thing
 /// another holder already holds, or that places one thing with two holders. The stored `held`
@@ -578,7 +520,9 @@ async fn patched(
             .await?
         }
     };
-    let refused = violations(inv, shapes.to_vec(), candidate.clone()).await?;
+    // Step 5: the realm's shapes against the candidate, in the confined corridor customs
+    // also judges a thing's closure in (`customs::violations`).
+    let refused = crate::customs::violations(inv, shapes.to_vec(), candidate.clone()).await?;
     if !refused.is_empty() {
         return Err(Error::InvalidArgument {
             name: "plan".into(),

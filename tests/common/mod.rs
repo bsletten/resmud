@@ -356,3 +356,89 @@ impl World {
         resmud::door::Door::with(Arc::clone(&self.kernel), cap.clone(), scope)
     }
 }
+
+/// A world of several realms in a scratch directory, laid out as the repository is
+/// (`realm/{realm}/` for each realm, and beside `realm/` the characters' atoms, `character/`
+/// and `carries/`), the kernel hosting them all ([`resmud::kernel_of`]) and alice, its one
+/// player ([`resmud::player_of`]).
+pub struct Host {
+    pub dir: tempfile::TempDir,
+    pub realms: Vec<Realm>,
+    pub kernel: Arc<Kernel>,
+}
+
+impl Host {
+    /// The realms named `realms`, in that host order, each copied from the repository's
+    /// `realm/{realm}`, with the repository's `character/` and `carries/` beside them.
+    pub fn new(realms: &[&str]) -> Host {
+        Host::prepared(realms, |_| {}).unwrap_or_else(|e| panic!("the host did not open: {e:?}"))
+    }
+
+    /// The realms named `realms`, copied as [`Host::new`] copies them, and then changed by `fill`,
+    /// which is given the scratch directory (the base: `realm/`, `character/`, `carries/`),
+    /// before the host opens. The host's refusal to open, if it refuses.
+    pub fn prepared(names: &[&str], fill: impl FnOnce(&Path)) -> Result<Host> {
+        let dir = tempfile::tempdir().unwrap();
+        let base: PathBuf = dir.path().to_path_buf();
+        let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut realms = Vec::new();
+        for name in names {
+            let realm = Realm::new(name, &base).unwrap();
+            copy_dir(&repository.join("realm").join(name), realm.root());
+            realms.push(realm);
+        }
+        for made in ["character", "carries"] {
+            copy_dir(&repository.join(made), &base.join(made));
+        }
+        fill(&base);
+        let kernel = Arc::new(resmud::kernel_of(&realms, vec![keys()])?);
+        Ok(Host {
+            dir,
+            realms,
+            kernel,
+        })
+    }
+
+    /// The scratch directory the realms were opened at.
+    pub fn base(&self) -> &Path {
+        self.dir.path()
+    }
+
+    /// Where the file `rel` is, relative to the base: `realm/forge/thing/blaster.ttl`,
+    /// `character/alice.ttl`.
+    pub fn path(&self, rel: &str) -> PathBuf {
+        self.base().join(rel)
+    }
+
+    /// A file of the world, by its path relative to the base, as text.
+    pub fn file(&self, rel: &str) -> String {
+        std::fs::read_to_string(self.path(rel)).unwrap()
+    }
+
+    /// Alice's capability: a player playing the character `alice` in every hosted realm.
+    pub fn alice(&self) -> Capability {
+        resmud::player_of(&self.realms, "alice")
+    }
+
+    /// Issue `request` under `cap` in `scope`.
+    pub fn issue(
+        &self,
+        request: Request,
+        cap: &Capability,
+        scope: Scope,
+    ) -> Result<Representation> {
+        block_on(self.kernel.issue_in(request, cap, scope))
+    }
+
+    /// One REPL line, as alice, in her personal corridor (see [`World::play`]).
+    pub fn play(&self, line: &str) -> Result<String> {
+        self.play_as(line, &self.alice(), resmud::corridor("alice"))
+    }
+
+    /// One REPL line under `cap` in `scope`.
+    pub fn play_as(&self, line: &str, cap: &Capability, scope: Scope) -> Result<String> {
+        let request = repl(line);
+        self.issue(request, cap, scope)
+            .map(|rep| String::from_utf8(rep.bytes).unwrap())
+    }
+}

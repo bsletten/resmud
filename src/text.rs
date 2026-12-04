@@ -1,6 +1,8 @@
-//! The game's own code-as-data: the stored SPARQL queries (`assets/query/*.rq`) and the text
-//! templates (`assets/template/*.txt`), each served at a name so a composition can name it and
-//! a golden thread can hang from it. They ship with the crate, so they are cacheable for good.
+//! The game's own code-as-data: the stored SPARQL queries (`assets/query/*.rq`), the text
+//! templates (`assets/template/*.txt`) and the vocabularies every realm reasons to
+//! (`assets/vocabulary/*.ttl`), each served at a name so a composition can name it and a golden
+//! thread can hang from it. They ship with the crate, so they are cacheable for good, and no
+//! name serves a write: they are sealed.
 
 use ikigai_core::{ArgSpec, Description, Error, FnEndpoint, ReprType, Representation, Verb};
 
@@ -9,6 +11,7 @@ const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 /// Every stored query, by the key it is named under: `urn:resmud:query:id:{query}`.
 pub const QUERIES: &[(&str, &str)] = &[
     ("affordance", include_str!("../assets/query/affordance.rq")),
+    ("closure", include_str!("../assets/query/closure.rq")),
     (
         "carries-graph",
         include_str!("../assets/query/carries-graph.rq"),
@@ -22,6 +25,7 @@ pub const QUERIES: &[(&str, &str)] = &[
         "description",
         include_str!("../assets/query/description.rq"),
     ),
+    ("entailment", include_str!("../assets/query/entailment.rq")),
     ("exit", include_str!("../assets/query/exit.rq")),
     ("exit-to", include_str!("../assets/query/exit-to.rq")),
     ("grant", include_str!("../assets/query/grant.rq")),
@@ -54,6 +58,16 @@ pub const TEMPLATES: &[(&str, &str)] = &[
         "sees-graph",
         include_str!("../assets/template/sees-graph.txt"),
     ),
+];
+
+/// The vocabularies, by the key each is named under: `urn:resmud:vocabulary:id:{vocabulary}`.
+/// Core (`rm:`) and space (`rms:`), vendored byte for byte from `bsletten/resmud-vocab` at the
+/// commit each file's header names (CC0): what every realm's entailment reasons to, so a
+/// border only ever reads terms core defines. A realm's own classes are its own vocabulary,
+/// `urn:resmud:realm:id:{realm}:vocabulary`, a file in its directory.
+pub const VOCABULARIES: &[(&str, &str)] = &[
+    ("core", include_str!("../assets/vocabulary/core.ttl")),
+    ("space", include_str!("../assets/vocabulary/space.ttl")),
 ];
 
 fn served(
@@ -111,5 +125,16 @@ pub fn templates() -> FnEndpoint {
         TEMPLATES,
         "text/plain",
         "A ResMUD text template",
+    )
+}
+
+/// `urn:resmud:vocabulary:id:{vocabulary}`: a vendored vocabulary, as Turtle.
+pub fn vocabularies() -> FnEndpoint {
+    served(
+        "resmud-vocabulary",
+        "vocabulary",
+        VOCABULARIES,
+        "text/turtle",
+        "A vocabulary every ResMUD realm reasons to",
     )
 }

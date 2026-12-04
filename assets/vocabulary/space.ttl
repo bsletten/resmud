@@ -1,0 +1,38 @@
+# Vendored from github.com/bsletten/resmud-vocab, ns/space.ttl at commit 97ccc3a0d72cf2842d56e9a9f12d41cc840bc54d,
+# byte for byte below this header. License: CC0 1.0 (public domain dedication), as the file
+# itself says (dct:license). ResMUD serves it, sealed, at urn:resmud:vocabulary:id:space, so a
+# realm's entailment can reason to core terms without reaching the network.
+
+@prefix rms:  <https://iriref.org/resmud/space#> .
+@prefix rm:   <https://iriref.org/resmud/core#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix dct:  <http://purl.org/dc/terms/> .
+
+<https://iriref.org/resmud/space>
+    a owl:Ontology ;
+    dct:title "ResMUD spatial vocabulary" ;
+    rdfs:comment """Topology, deliberately WITHOUT coordinates. Text can speak
+this, a 2D map can lay it out, and a 3D world can realise it — so geometry is a
+derived face, never canon. Absolute positions are a layout artifact.""" ;
+    dct:license <http://creativecommons.org/publicdomain/zero/1.0/> ;
+    owl:versionInfo "0.1.0" .
+
+rms:Place a rdfs:Class .
+rms:Room  a rdfs:Class ; rdfs:subClassOf rms:Place .
+rms:Exit  a rdfs:Class .
+
+rms:contains a rdf:Property ; rdfs:domain rms:Place ; rdfs:range rm:Thing .
+rms:exit     a rdf:Property ; rdfs:domain rms:Place ; rdfs:range rms:Exit .
+rms:leadsTo  a rdf:Property ; rdfs:domain rms:Exit  ; rdfs:range rms:Place .
+
+rms:Direction a rdfs:Class .
+rms:north a rms:Direction . rms:south a rms:Direction .
+rms:east  a rms:Direction . rms:west  a rms:Direction .
+rms:up    a rms:Direction . rms:down  a rms:Direction .
+
+rms:bearing  a rdf:Property ; rdfs:domain rms:Exit ; rdfs:range rms:Direction .
+rms:distance a rdf:Property ; rdfs:domain rms:Exit ; rdfs:range xsd:decimal ;
+    rdfs:comment "Relative, unitless-by-convention. Enough to lay out; not a coordinate." .

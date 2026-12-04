@@ -1,0 +1,12 @@
+# The forge's own vocabulary (urn:resmud:realm:id:forge:vocabulary): the classes and
+# properties it adds to core, each a subclass or subproperty of a core term, so the forge's
+# entailment, and every other realm's, reaches core from them. Its own names are under
+# urn:resmud:realm:id:forge:term:name:, which no other realm reads. Sealed: no verb may write
+# it.
+@prefix rm:    <https://iriref.org/resmud/core#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix forge: <urn:resmud:realm:id:forge:term:name:> .
+
+forge:EnergyLance a rdfs:Class ;
+    rdfs:subClassOf rm:RangedWeapon ;
+    rdfs:label "energy lance" .

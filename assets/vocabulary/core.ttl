@@ -1,0 +1,90 @@
+# Vendored from github.com/bsletten/resmud-vocab, ns/core.ttl at commit 97ccc3a0d72cf2842d56e9a9f12d41cc840bc54d,
+# byte for byte below this header. License: CC0 1.0 (public domain dedication), as the file
+# itself says (dct:license). ResMUD serves it, sealed, at urn:resmud:vocabulary:id:core, so a
+# realm's entailment can reason to core terms without reaching the network.
+
+@prefix rm:   <https://iriref.org/resmud/core#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+@prefix dct:  <http://purl.org/dc/terms/> .
+
+<https://iriref.org/resmud/core>
+    a owl:Ontology ;
+    dct:title "ResMUD core mechanics vocabulary" ;
+    rdfs:comment """The interlingua. MECHANICS ONLY — no theme, no geometry, no
+governance. Realms extend by subclassing these terms in their own namespace, and
+a border only ever reasons to terms defined here. Keeping this small is the
+design; core bloat is the failure mode.""" ;
+    dct:license <http://creativecommons.org/publicdomain/zero/1.0/> ;
+    owl:versionInfo "0.1.0" .
+
+## ---- things ----------------------------------------------------------------
+
+rm:Thing a rdfs:Class ;
+    rdfs:label "Thing" ;
+    rdfs:comment "Anything that can exist in a world and be referred to." .
+
+rm:Character a rdfs:Class ; rdfs:subClassOf rm:Thing ; rdfs:label "Character" .
+rm:Item      a rdfs:Class ; rdfs:subClassOf rm:Thing ; rdfs:label "Item" .
+
+rm:Weapon a rdfs:Class ; rdfs:subClassOf rm:Item ; rdfs:label "Weapon" ;
+    rdfs:comment """The class a violence-free realm refuses at its border. Note
+it is not necessary to declare membership: see rm:damage.""" .
+
+rm:MeleeWeapon  a rdfs:Class ; rdfs:subClassOf rm:Weapon .
+rm:RangedWeapon a rdfs:Class ; rdfs:subClassOf rm:Weapon .
+
+## ---- mechanics -------------------------------------------------------------
+
+rm:damage a rdf:Property ;
+    rdfs:label "damage" ;
+    rdfs:domain rm:Weapon ;
+    rdfs:range xsd:integer ;
+    rdfs:comment """Harm this thing can inflict. Because the domain is rm:Weapon,
+declaring damage ENTAILS rm:Weapon — so a border rule written against rm:Weapon
+catches every damaging object, including classes no one has invented yet, and
+catches them whether or not their author declared the class. Reskinning cannot
+smuggle: a blaster transrepted into a wand of searing light still carries this
+property, and this property is what is forbidden.""" .
+
+rm:range a rdf:Property ;
+    rdfs:domain rm:RangedWeapon ; rdfs:range xsd:integer .
+
+rm:wields a rdf:Property ;
+    rdfs:domain rm:Character ; rdfs:range rm:Weapon .
+
+rm:carries a rdf:Property ;
+    rdfs:domain rm:Character ; rdfs:range rm:Item .
+
+rm:hitPoints a rdf:Property ;
+    rdfs:domain rm:Character ; rdfs:range xsd:integer .
+
+rm:description a rdf:Property ;
+    rdfs:domain rm:Thing ; rdfs:range xsd:string ;
+    rdfs:comment """The text face of a thing, and the representation every other
+fidelity derives from. Shapes require it on any placeable Thing, which makes
+WCAG 1.1.1 a precondition of existing rather than an after-the-fact audit.""" .
+
+## ---- actions ---------------------------------------------------------------
+
+rm:attack a rdf:Property ;
+    rdfs:label "attack" ;
+    rdfs:domain rm:Character ; rdfs:range rm:Thing ;
+    rdfs:comment """The root harmful action. A realm's own action declared
+rdfs:subPropertyOf rm:attack is bound by every rule written about rm:attack — so
+a verb cannot be smuggled past a rule by renaming it. A violence-free realm omits
+this property's actions from its manifold entirely: not a rule you can break, an
+action that does not exist.""" .
+
+## ---- world structure -------------------------------------------------------
+
+rm:Realm a rdfs:Class ;
+    rdfs:comment "Persistent, shared, canonical." .
+
+rm:Instance a rdfs:Class ;
+    rdfs:comment """An ephemeral resolution of a Realm under a particular party.
+Not a copy and not a branch — a resolution.""" .
+
+rm:ofRealm a rdf:Property ; rdfs:domain rm:Instance ; rdfs:range rm:Realm .

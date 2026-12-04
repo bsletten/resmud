@@ -1,0 +1,60 @@
+# A realm's reasoning (urn:resmud:realm:id:{realm}:entailment names this query): the graphs
+# it is given, and what RDFS's four instance rules entail from them. It reads the default
+# graph, which ikigai-sparql makes the union of the graphs listed (a thing's atom, the core
+# and space vocabularies, and the thing's home vocabulary), so a vocabulary's axioms and the
+# thing's own triples join without naming either.
+#
+# - asserted: every triple as it is.
+# - rdfs7 (subproperty): ?s ?q ?o and ?q rdfs:subPropertyOf ?p entail ?s ?p ?o.
+# - rdfs2 (domain): ?s ?q ?x and ?q rdfs:domain ?c entail ?s a ?c.
+# - rdfs3 (range): ?x ?q ?s and ?q rdfs:range ?c entail ?s a ?c, when ?s is not a literal
+#   (a number is never typed, so rm:damage 4 says nothing about 4).
+# - rdfs9 (subclass): ?s a ?c and ?c rdfs:subClassOf ?d entail ?s a ?d.
+#
+# Chains are property paths (rdfs:subPropertyOf*, rdfs:subClassOf*), so each branch reaches
+# as far as the rules reach: a realm's own subproperty of rm:damage is a damage (rdfs7), a
+# domain or range reached through a subproperty counts (rdfs7 then rdfs2 or rdfs3), and a
+# class a domain or range gives reaches every superclass (rdfs2 or rdfs3, then rdfs9). The
+# vocabularies are read, never entailed into, so one pass reaches the four rules' fixpoint for
+# every triple about an instance, and no loop is needed. A realm that wants another reasoning
+# (OWL, say) names another query; this one stays the same for every realm that names it.
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+CONSTRUCT { ?s ?p ?o } WHERE {
+  {
+    # asserted
+    ?s ?p ?o .
+  }
+  UNION
+  {
+    # rdfs7: a subproperty's triple, said by every property it reaches
+    ?s ?q ?o .
+    ?q rdfs:subPropertyOf+ ?p .
+  }
+  UNION
+  {
+    # rdfs2: the domain of a property the subject uses, through rdfs7, then rdfs9
+    ?s ?q ?x .
+    ?q rdfs:subPropertyOf* ?r .
+    ?r rdfs:domain ?c .
+    ?c rdfs:subClassOf* ?o .
+    BIND(rdf:type AS ?p)
+  }
+  UNION
+  {
+    # rdfs3: the range of a property whose object is the subject, through rdfs7, then rdfs9
+    ?x ?q ?s .
+    FILTER(!isLiteral(?s))
+    ?q rdfs:subPropertyOf* ?r .
+    ?r rdfs:range ?c .
+    ?c rdfs:subClassOf* ?o .
+    BIND(rdf:type AS ?p)
+  }
+  UNION
+  {
+    # rdfs9: every superclass of a class the subject is said to be
+    ?s rdf:type ?c .
+    ?c rdfs:subClassOf+ ?o .
+    BIND(rdf:type AS ?p)
+  }
+}

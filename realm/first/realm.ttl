@@ -1,5 +1,6 @@
-# The realm atom: its label, the IRI of its shapes, and the actions its manifold allows.
-# Sealed: no verb may write it. Each action's label is a line of the affordance list a player
+# The realm atom: its label, the IRI of its shapes, the IRI of the reasoning its customs use
+# (rml:entailment: the stored CONSTRUCT of RDFS's four rules every realm in this build names),
+# and the actions its manifold allows. Sealed: no verb may write it. Each action's label is a line of the affordance list a player
 # reads: plain words, with no angle brackets (a screen reader may read them as "less than"
 # and "greater than").
 @prefix rm:   <https://iriref.org/resmud/core#> .
@@ -9,6 +10,7 @@
 <urn:resmud:realm:id:first> a rm:Realm ;
     rdfs:label "The first realm" ;
     rml:shapes <urn:resmud:realm:id:first:shape> ;
+    rml:entailment <urn:resmud:realm:id:first:entailment> ;
     rml:allows <urn:resmud:realm:id:first:action:go> ,
                <urn:resmud:realm:id:first:action:take> ,
                <urn:resmud:realm:id:first:action:drop> ,
