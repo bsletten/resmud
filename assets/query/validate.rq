@@ -1,22 +1,57 @@
 # The realm's shapes, checked against one candidate atom: one line per violation, which a
-# player reads: the thing's name (its rdfs:label, or its key), then the shape's sh:message,
-# so the line names no IRI ("the pebble has no description, ..."). This answers the SHACL
-# Core fragment the realm's shapes use (sh:targetClass, a predicate sh:path, sh:minCount,
-# sh:message); a shape using anything else is not checked by it.
+# player reads: the thing's name (its rdfs:label, or its key), then what is wrong, so the
+# line names no IRI ("the pebble has no description, ..."). One UNION branch per
+# constraint, each saying what is wrong in the shape's own sh:message or, without one, a
+# plain default:
+#
+# - sh:minCount: "needs at least {min} {path}".
+# - sh:maxCount: "can carry at most {max} {path}", and for sh:maxCount 0 "must have no
+#   {path}".
+#
+# {path} is the path's local name. A shape applies to a thing typed as its sh:targetClass
+# in the candidate itself. This reads sh:targetClass, sh:property, an IRI sh:path,
+# sh:minCount, sh:maxCount and sh:message.
 PREFIX sh:   <http://www.w3.org/ns/shacl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?line WHERE {
-  GRAPH <urn:resmud:candidate:shape> {
-    ?shape sh:targetClass ?class ; sh:property ?property .
-    ?property sh:path ?path ; sh:minCount ?min .
-    OPTIONAL { ?property sh:message ?message }
-  }
-  GRAPH <urn:resmud:candidate:data> { ?focus a ?class }
-  OPTIONAL {
-    SELECT ?focus ?path (COUNT(?value) AS ?count) WHERE {
-      GRAPH <urn:resmud:candidate:data> { ?focus ?path ?value }
+SELECT DISTINCT ?line WHERE {
+  {
+    GRAPH <urn:resmud:candidate:shape> {
+      ?shape sh:targetClass ?class ; sh:property ?property .
+      ?property sh:path ?path ; sh:minCount ?min .
+      OPTIONAL { ?property sh:message ?message }
     }
-    GROUP BY ?focus ?path
+    FILTER(isIRI(?path))
+    GRAPH <urn:resmud:candidate:data> { ?focus a ?class }
+    OPTIONAL {
+      SELECT ?focus ?path (COUNT(?value) AS ?count) WHERE {
+        GRAPH <urn:resmud:candidate:data> { ?focus ?path ?value }
+      }
+      GROUP BY ?focus ?path
+    }
+    FILTER(COALESCE(?count, 0) < ?min)
+    BIND(COALESCE(?message, CONCAT("needs at least ", STR(?min), " ",
+                                   REPLACE(STR(?path), "^.*[#/:]", ""))) AS ?says)
+  }
+  UNION
+  {
+    GRAPH <urn:resmud:candidate:shape> {
+      ?shape sh:targetClass ?class ; sh:property ?property .
+      ?property sh:path ?path ; sh:maxCount ?max .
+      OPTIONAL { ?property sh:message ?message }
+    }
+    FILTER(isIRI(?path))
+    GRAPH <urn:resmud:candidate:data> { ?focus a ?class }
+    {
+      SELECT ?focus ?path (COUNT(?value) AS ?count) WHERE {
+        GRAPH <urn:resmud:candidate:data> { ?focus ?path ?value }
+      }
+      GROUP BY ?focus ?path
+    }
+    FILTER(?count > ?max)
+    BIND(REPLACE(STR(?path), "^.*[#/:]", "") AS ?local)
+    BIND(COALESCE(?message,
+                  IF(?max = 0, CONCAT("must have no ", ?local),
+                     CONCAT("can carry at most ", STR(?max), " ", ?local))) AS ?says)
   }
   OPTIONAL {
     SELECT ?focus (MIN(STR(?label)) AS ?name) WHERE {
@@ -24,9 +59,6 @@ SELECT ?line WHERE {
     }
     GROUP BY ?focus
   }
-  FILTER(COALESCE(?count, 0) < ?min)
-  BIND(CONCAT("the ", COALESCE(?name, STRAFTER(STR(?focus), ":id:")), " ",
-       COALESCE(?message, CONCAT("needs at least ", STR(?min), " ",
-                                 REPLACE(STR(?path), "^.*[#/:]", "")))) AS ?line)
+  BIND(CONCAT("the ", COALESCE(?name, STRAFTER(STR(?focus), ":id:")), " ", ?says) AS ?line)
 }
 ORDER BY ?line
