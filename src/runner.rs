@@ -30,7 +30,7 @@
 //!    other is `Denied` before anything is written: "the verb rename would rewrite bob's
 //!    character, and only bob's own player may change it once it exists" (or "would change
 //!    what bob carries"). Who is asking is judged before the state the plan meets, and again
-//!    on every retry of step 5.
+//!    on every retry of step 6.
 //!
 //!    **Why this is code.** No stored query sees who is asking (a composition is answered
 //!    the same for every caller), only a request carries a write condition such as
@@ -47,7 +47,7 @@
 //!    Whether a thing is held anywhere is a question over every atom of where things are, so
 //!    the query reads them all but the one being written. The world lists them, and its lines
 //!    are filtered here in code, as `sight::characters` filters them, because nothing
-//!    in a named request filters a text's lines. Step 5 checks again on every retry. A thing
+//!    in a named request filters a text's lines. Step 6 checks again on every retry. A thing
 //!    the same plan creates is held nowhere yet, so creating and placing it still runs.
 //! 6. **The write**: every atom, under the clamp. A new atom also joins the world's list. A
 //!    room or a character the verb creates gets its atom of where things are too (the room's
@@ -306,7 +306,7 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     }
 }
 
-/// Step 4: the realm's shapes against one candidate atom, in a corridor that holds only the
+/// Step 5: the realm's shapes against one candidate atom, in a corridor that holds only the
 /// candidate, the shapes and the query module. Each violation is one line.
 async fn violations(
     inv: &Invocation<'_>,
@@ -361,7 +361,7 @@ fn is_holding_atom(name: &str) -> bool {
     room.or(character).is_some_and(is_key)
 }
 
-/// Step 4's guard for `atom`, an atom of where things are that `holder` holds things in by
+/// Step 5's guard for `atom`, an atom of where things are that `holder` holds things in by
 /// `how`: refuse, as `Conflict` and before anything is written, a plan that places a thing
 /// another holder already holds. The stored `held` query reads the plan and every other atom
 /// of where things are the world lists, so its answer is cached by the atoms it read.
