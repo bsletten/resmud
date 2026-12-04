@@ -8,6 +8,38 @@
 //! and `remove` CONSTRUCTs). The only things an edge does itself are decide, order the writes
 //! and write the answers to the atoms' files.
 //!
+//! **The border.** An exit whose room is in another realm is a border, and `go` is the one
+//! edge that crosses it (docs/design/travel.md, "Code": the border is the only new code that
+//! writes). It decides and can refuse, and it writes, so it is an edge; everything it reads is
+//! a name. In order, from where the traveler is:
+//!
+//! 1. the exit on that bearing, and the room it leads to, which this world must hold, in a
+//!    realm it hosts (a room's home realm, `urn:resmud:room:id:{room}:realm`); a way that leads
+//!    anywhere else is refused, never walked into;
+//! 2. within one realm, nothing more. Into another:
+//!    1. who is asking: the grant to play itself, `urn:cap:resmud:play`, before any portal or
+//!       customs is read, refused as `Denied` naming the grant and never the traveler;
+//!    2. the way: the one portal (`urn:resmud:portal:id:{portal}`, an atom only the operator
+//!       writes) that both realms' sealed atoms accept (`rml:accepts`, the stored `accepts`)
+//!       and that joins this exit and an exit of the room it leads to (`rml:joins`, the stored
+//!       `joins`). None is `Conflict`; two or more both realms accept are two ways between
+//!       one pair of realms, which opens neither (D-04);
+//!    3. what she brings in: the destination's customs over each thing she carries, through
+//!       its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`).
+//!       Only an answer that says `rml:customs` and no `rml:refusal` admits a thing; one that
+//!       cannot be judged refuses the crossing (fail closed);
+//! 3. one write: her own character atom, and nothing else. A realm can only refuse what she
+//!    brings in, never hold her: she and what she carries belong to no realm.
+//!
+//! **Each attempt is the whole border** (D-08). An attempt reads the version of her atom
+//! (`character/{me}.ttl`) FIRST, then her place, and judges every step above from that read;
+//! its one write carries `if-match` with that version. A `Conflict` means her atom changed
+//! after the attempt read it (another `go`, or her own verb), so nothing it judged can be
+//! trusted: it is thrown away, and the next attempt starts again from the version and the
+//! place. `relocate` sends one write and never retries or reads a version itself, so no write
+//! lands against a place the border did not judge. After a few attempts she does not move,
+//! and is told so.
+//!
 //! **Where things are.** A room's contents are an atom of their own
 //! (`urn:resmud:room:id:{room}:content`, the file `content/{room}.ttl`), and so is what a
 //! character carries (`urn:resmud:character:id:{c}:carries`, `carries/{c}.ttl`). A thing's own
@@ -101,6 +133,11 @@
 //! | `go` a bearing that is not a direction | `InvalidArgument` |
 //! | `take`/`drop` a thing whose name is not a key | `InvalidArgument` |
 //! | `go` where there is no exit that way | `Conflict` |
+//! | `go` a way that leads to a room this world does not hold, or in no realm it hosts | `Conflict` |
+//! | `go` into another realm without the grant to play | `Denied` |
+//! | `go` into another realm through no portal both realms accept, or through two | `Conflict` |
+//! | `go` into a realm whose customs do not admit, or cannot judge, a thing she carries | `Conflict` |
+//! | `go` whose atom kept changing, attempt after attempt | `Conflict` |
 //! | `take` a thing that is not here, or does not exist | `Conflict` |
 //! | `drop` a thing the actor does not carry | `Conflict` |
 //! | `take`/`drop` that loses a race for the thing, or for an atom that kept changing | `Conflict` |
@@ -117,7 +154,10 @@ use ikigai_core::{
 use serde_json::json;
 
 use crate::query::{construct, reread, select, text, uri};
-use crate::{character_iri, iri, is_key, CAP_PLAY, DIRECTIONS, SPACE_VOCABULARY, VOCABULARY};
+use crate::{
+    character_iri, iri, is_key, CAP_PLAY, DIRECTIONS, LOCAL_VOCABULARY, SPACE_VOCABULARY,
+    VOCABULARY,
+};
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
@@ -196,13 +236,17 @@ fn thing_arg(inv: &Invocation<'_>) -> Result<String> {
 }
 
 /// Rewrite `atom` (whose subject is `subject`) so that `holder` holds `subject` by `how`,
-/// and write it to `file`.
+/// and write it to `file`, but only while the file is still the version `if_match`: one
+/// write, sent once. A `Conflict` (someone changed the file since that version was read) is
+/// handed back to the caller as it is: this never reads a version itself and never tries
+/// again, so no write can land against a place the caller did not judge (D-08).
 async fn relocate(
     inv: &Invocation<'_>,
     atom: &str,
     holder: &str,
     how: &str,
     file: &str,
+    if_match: &str,
 ) -> Result<()> {
     let turtle = construct(
         inv,
@@ -217,7 +261,8 @@ async fn relocate(
     )
     .await?;
     let write = Request::new(Verb::Sink, iri(file))
-        .with_arg("content", ArgRef::Inline(turtle.into_bytes()));
+        .with_arg("content", ArgRef::Inline(turtle.into_bytes()))
+        .with_arg("if-match", ArgRef::Inline(if_match.as_bytes().to_vec()));
     inv.issue(write).await?;
     Ok(())
 }
@@ -502,7 +547,257 @@ fn description(id: &str, summary: &str, content: &str) -> Description {
         )
 }
 
+/// A refusal of `go` on `bearing`, for the state saying no: "you cannot go west: …".
+fn cannot(bearing: &str, why: impl std::fmt::Display) -> Error {
+    Error::Conflict(format!("you cannot go {bearing}: {why}"))
+}
+
+/// The refusal after `go`'s last attempt: every attempt read her atom, judged the whole
+/// border from that read, and found the atom changed when it wrote.
+fn kept_changing(bearing: &str) -> Error {
+    Error::Conflict(format!(
+        "everything about you kept changing while you went {bearing}, so you did not move: try \
+         again"
+    ))
+}
+
+/// The refusal for a session that may play, but not hold the grant to play itself, at a
+/// border: Denied, naming the grant and where the crossing leads, never the traveler.
+fn no_grant_to_cross(bearing: &str, to: &str) -> Error {
+    Error::Denied(format!(
+        "you may not go {bearing}: crossing into the {to} takes the grant to play, which this \
+         session does not hold"
+    ))
+}
+
+/// Where one attempt of `go` takes the traveler, once the border (if there is one) let her
+/// through: the room's name and its key.
+struct Way {
+    to: String,
+    key: String,
+}
+
+/// The answer of a name that is a line of text, trimmed.
+async fn line_of(inv: &Invocation<'_>, name: &str) -> Result<String> {
+    let answer = inv.source(&iri(name)).await?;
+    Ok(String::from_utf8_lossy(&answer.bytes).trim().to_string())
+}
+
+/// The portals realm `realm`'s sealed atom accepts (the stored `accepts`), one name each; none
+/// when the atom cannot be read, so a realm that cannot be read opens nothing.
+async fn accepted(inv: &Invocation<'_>, realm: &str) -> Vec<String> {
+    let atom = format!("urn:resmud:realm:id:{realm}");
+    select(
+        inv,
+        ArgRef::Reference(iri("urn:resmud:query:id:accepts")),
+        &atom,
+        json!({ "subject": uri(&atom) }),
+    )
+    .await
+    .unwrap_or_default()
+}
+
+/// The one portal that opens the exit `exit` of a room in realm `here` into room `to` (key
+/// `to_key`) of realm `there`, or the refusal. Both realms must accept it; two or more
+/// portals both realms accept are two ways between one pair of realms, which opens neither
+/// (D-04); and the portal must join `exit` and an exit of `to`, its other side. Everything
+/// here is read from names: the realm atoms (the stored `accepts`), the portal's atom (the
+/// stored `joins`) and the room it leads to (the stored `holds`).
+async fn portal(
+    inv: &Invocation<'_>,
+    bearing: &str,
+    (here, there): (&str, &str),
+    exit: &str,
+    (to, to_key): (&str, &str),
+) -> Result<()> {
+    let shut = || {
+        cannot(
+            bearing,
+            format!("the way to the {to_key} is not open from both sides"),
+        )
+    };
+    let theirs = accepted(inv, there).await;
+    let both: Vec<String> = accepted(inv, here)
+        .await
+        .into_iter()
+        .filter(|portal| theirs.contains(portal))
+        .collect();
+    if both.len() > 1 {
+        let (here, there) = (
+            crate::customs::said(inv, here).await,
+            crate::customs::said(inv, there).await,
+        );
+        return Err(cannot(
+            bearing,
+            format!("more than one way joins {here} and {there}, so neither is open"),
+        ));
+    }
+    let Some(portal) = both.first() else {
+        return Err(shut());
+    };
+    // The two exits the portal joins: this one, and one of the room it leads to.
+    let joins = select(
+        inv,
+        ArgRef::Reference(iri("urn:resmud:query:id:joins")),
+        portal,
+        json!({ "subject": uri(portal) }),
+    )
+    .await
+    .map_err(|_| shut())?;
+    let other = match joins.as_slice() {
+        [a, b] if a == exit => b,
+        [a, b] if b == exit => a,
+        _ => return Err(shut()),
+    };
+    let back = select(
+        inv,
+        ArgRef::Reference(iri("urn:resmud:query:id:holds")),
+        to,
+        json!({
+            "subject": uri(to),
+            "how": uri(&format!("{SPACE_VOCABULARY}exit")),
+            "thing": uri(other),
+        }),
+    )
+    .await
+    .map_err(|_| shut())?;
+    if back.is_empty() {
+        return Err(shut());
+    }
+    Ok(())
+}
+
+/// The customs of realm `there` over everything character `me` carries, each thing through
+/// its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`). Only an
+/// answer that says `rml:customs` and no `rml:refusal` admits a thing; anything else refuses
+/// the crossing, and a thing that cannot be judged refuses it too (fail closed). What the
+/// traveler carries is read, never written.
+async fn customs(inv: &Invocation<'_>, me: &str, there: &str, bearing: &str) -> Result<()> {
+    let carried = line_of(inv, &format!("{}:carries:graph", character_iri(me))).await?;
+    let things: Vec<&str> = carried
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("urn:resmud:thing:id:"))
+        .filter(|key| is_key(key))
+        .collect();
+    if things.is_empty() {
+        return Ok(());
+    }
+    let who = crate::customs::said(inv, there).await;
+    let realm = format!("urn:resmud:realm:id:{there}");
+    for key in things {
+        let admitted = match inv
+            .source(&iri(&format!("{realm}:customs:thing:id:{key}")))
+            .await
+        {
+            Ok(answer) => {
+                let answer = String::from_utf8_lossy(&answer.bytes);
+                answer.lines().any(|line| {
+                    line.trim()
+                        == format!(
+                            "<urn:resmud:thing:id:{key}> <{LOCAL_VOCABULARY}customs> <{realm}> ."
+                        )
+                }) && !answer.contains(&format!("<{LOCAL_VOCABULARY}refusal>"))
+            }
+            Err(_) => {
+                return Err(cannot(
+                    bearing,
+                    format!("{who} cannot judge the {key} you carry"),
+                ))
+            }
+        };
+        if !admitted {
+            return Err(cannot(
+                bearing,
+                format!("{who} does not admit the {key} you carry"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The border, judged for one attempt of `go` from where character `me` is (`room`, read
+/// after the version of her atom): the exit on `bearing`; the room it leads to, which this
+/// world must hold; both rooms' home realms. Within one realm that is all. Into another: the
+/// grant to play, before anything about the crossing is read (who is asking before what); the
+/// one portal both realms accept that joins this exit; and the destination's customs over
+/// everything she carries.
+async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Result<Way> {
+    let room_iri = format!("urn:resmud:room:id:{room}");
+    let to = select(
+        inv,
+        ArgRef::Reference(iri("urn:resmud:query:id:exit-to")),
+        &room_iri,
+        json!({
+            "subject": uri(&room_iri),
+            "bearing": uri(&format!("{SPACE_VOCABULARY}{bearing}")),
+        }),
+    )
+    .await?;
+    let Some(to) = to.into_iter().next() else {
+        return Err(Error::Conflict(format!(
+            "there is no exit {bearing} from the {room}: look to see the exits"
+        )));
+    };
+    // The room it leads to must be one this world holds, in a realm it hosts; a way that
+    // leads anywhere else is never walked into.
+    let nowhere = || cannot(bearing, "that way leads nowhere this world holds");
+    let Some(key) = to
+        .strip_prefix("urn:resmud:room:id:")
+        .filter(|key| is_key(key))
+        .map(str::to_string)
+    else {
+        return Err(nowhere());
+    };
+    match inv.source(&iri(&to)).await {
+        Ok(_) => {}
+        Err(Error::NotFound(_) | Error::Unresolved(_)) => return Err(nowhere()),
+        Err(e) => return Err(e),
+    }
+    let home = |room: String| async move {
+        line_of(inv, &format!("urn:resmud:room:id:{room}:realm"))
+            .await
+            .ok()
+            .filter(|realm| is_key(realm))
+    };
+    let (Some(here), Some(there)) = (home(room.to_string()).await, home(key.clone()).await) else {
+        return Err(nowhere());
+    };
+    if here == there {
+        return Ok(Way { to, key });
+    }
+    // (a) Who is asking: the grant to play itself, before any portal or customs is read.
+    if !inv.capability.allows(CAP_PLAY) {
+        return Err(no_grant_to_cross(bearing, &key));
+    }
+    // (b) The way: the one portal both realms accept that joins this exit.
+    let exit = select(
+        inv,
+        ArgRef::Reference(iri("urn:resmud:query:id:exit-on")),
+        &room_iri,
+        json!({
+            "subject": uri(&room_iri),
+            "bearing": uri(&format!("{SPACE_VOCABULARY}{bearing}")),
+            "to": uri(&to),
+        }),
+    )
+    .await?;
+    let Some(exit) = exit.first() else {
+        return Err(nowhere());
+    };
+    portal(inv, bearing, (&here, &there), exit, (&to, &key)).await?;
+    // (c) What she brings in: the destination's customs over everything she carries.
+    customs(inv, me, &there, bearing).await?;
+    Ok(Way { to, key })
+}
+
 /// `urn:resmud:verb:name:go`: walk through the exit on one bearing (`content`: `east`).
+///
+/// Each attempt is the whole border, judged from one read (D-08): the version of her atom
+/// (`character/{me}.ttl`) is read FIRST, then her place, and everything the border judges
+/// follows from that place; the one write sends `if-match` with that version. A `Conflict`
+/// means her atom changed after the attempt read it, so nothing it judged can be trusted: the
+/// attempt is thrown away and the next starts again from the version and the place. After
+/// `ATTEMPTS` attempts she does not move, and is told so.
 pub fn go() -> AsyncFnEndpoint {
     AsyncFnEndpoint::new("resmud-go", |inv| {
         Box::pin(async move {
@@ -516,34 +811,36 @@ pub fn go() -> AsyncFnEndpoint {
                     ),
                 });
             }
-            let room = place(inv, &me).await?;
-            let room_iri = format!("urn:resmud:room:id:{room}");
-            let to = select(
-                inv,
-                ArgRef::Reference(iri("urn:resmud:query:id:exit-to")),
-                &room_iri,
-                json!({
-                    "subject": uri(&room_iri),
-                    "bearing": uri(&format!("{SPACE_VOCABULARY}{bearing}")),
-                }),
-            )
-            .await?;
-            let Some(to) = to.into_iter().next() else {
-                return Err(Error::Conflict(format!(
-                    "there is no exit {bearing} from the {room}: look to see the exits"
-                )));
-            };
             let me_iri = character_iri(&me);
-            relocate(
-                inv,
-                &me_iri,
-                &to,
-                &format!("{SPACE_VOCABULARY}contains"),
-                &format!("urn:file:character/{me}.ttl"),
-            )
-            .await?;
-            let to_key = to.strip_prefix("urn:resmud:room:id:").unwrap_or(&to);
-            Ok(text(format!("You go {bearing}, to the {to_key}.")))
+            let file = format!("urn:file:character/{me}.ttl");
+            for _ in 0..ATTEMPTS {
+                // Her atom's version first, and everything after it judged from where that
+                // version puts her.
+                let id = match version(inv, &file).await {
+                    Ok(Some(id)) => id,
+                    Ok(None) => return Err(Error::Denied(NOT_PLAYING.into())),
+                    Err(Error::Conflict(_)) => continue,
+                    Err(e) => return Err(e),
+                };
+                let room = place(inv, &me).await?;
+                let way = border(inv, &me, &room, &bearing).await?;
+                match relocate(
+                    inv,
+                    &me_iri,
+                    &way.to,
+                    &format!("{SPACE_VOCABULARY}contains"),
+                    &file,
+                    &id,
+                )
+                .await
+                {
+                    // Her atom changed since this attempt read it: judge it all again.
+                    Err(Error::Conflict(_)) => continue,
+                    Err(e) => return Err(e),
+                    Ok(()) => return Ok(text(format!("You go {bearing}, to the {}.", way.key))),
+                }
+            }
+            Err(kept_changing(&bearing))
         })
     })
     .with_description(description(

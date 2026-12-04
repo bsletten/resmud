@@ -1,0 +1,11 @@
+# The exits a portal joins, one name per line (rml:joins). Run over the portal's atom alone
+# (?subject is the portal). A portal joins exactly two exits, one in each realm; `go` reads
+# whether the exit it walks through is one of them, and whether the other is an exit of the
+# room it leads to, and opens nothing otherwise.
+PREFIX rml: <urn:resmud:term:name:>
+SELECT ?line ?subject WHERE {
+  ?subject rml:joins ?exit .
+  FILTER(isIRI(?exit))
+  BIND(STR(?exit) AS ?line)
+}
+ORDER BY ?line

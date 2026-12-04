@@ -395,7 +395,8 @@ pub struct Host {
 
 impl Host {
     /// The realms named `realms`, in that host order, each copied from the repository's
-    /// `realm/{realm}`, with the repository's `character/` and `carries/` beside them.
+    /// `realm/{realm}`, with the repository's `character/`, `carries/` and `portal/` beside
+    /// them.
     pub fn new(realms: &[&str]) -> Host {
         Host::prepared(realms, |_| {}).unwrap_or_else(|e| panic!("the host did not open: {e:?}"))
     }
@@ -413,7 +414,7 @@ impl Host {
             copy_dir(&repository.join("realm").join(name), realm.root());
             realms.push(realm);
         }
-        for made in ["character", "carries"] {
+        for made in ["character", "carries", "portal"] {
             copy_dir(&repository.join(made), &base.join(made));
         }
         fill(&base);
@@ -466,5 +467,89 @@ impl Host {
         let request = repl(line);
         self.issue(request, cap, scope)
             .map(|rep| String::from_utf8(rep.bytes).unwrap())
+    }
+}
+
+/// Alice's character atom as the repository writes it, with her place `room`: her label and
+/// description unchanged.
+pub fn alice_in(room: &str) -> String {
+    let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let atom = std::fs::read_to_string(repository.join("character/alice.ttl")).unwrap();
+    let at = "<urn:resmud:room:id:kitchen> rms:contains <urn:resmud:character:id:alice> .";
+    assert!(
+        atom.contains(at),
+        "character/alice.ttl no longer places her in the kitchen"
+    );
+    atom.replace(
+        at,
+        &format!("<urn:resmud:room:id:{room}> rms:contains <urn:resmud:character:id:alice> ."),
+    )
+}
+
+/// What alice carries, as a carries atom listing `things`.
+pub fn alice_carrying(things: &[&str]) -> String {
+    let mut atom = String::from("@prefix rm:   <https://iriref.org/resmud/core#> .\n\n");
+    for thing in things {
+        atom.push_str(&format!(
+            "<urn:resmud:character:id:alice> rm:carries <urn:resmud:thing:id:{thing}> .\n"
+        ));
+    }
+    atom
+}
+
+impl Host {
+    /// The walk (docs/design/travel.md, "The play in one walk"): the three realms, `first`,
+    /// `forge` and `grove`, with the portals beside them, and alice in the forge's smithy
+    /// carrying the lamp and the blaster.
+    pub fn travel() -> Host {
+        Host::traveling("smithy", &["lamp", "blaster"], |_| {})
+    }
+
+    /// The three realms and the portals, with alice in `room` carrying `things`, and then
+    /// `fill` given the base, before the host opens. The copy of the kitchen's contents is
+    /// emptied, so a thing she carries is held once; the repository's own `character/`,
+    /// `carries/` and `realm/first/content/kitchen.ttl` are never touched.
+    pub fn traveling(room: &str, things: &[&str], fill: impl FnOnce(&Path)) -> Host {
+        Host::prepared(&["first", "forge", "grove"], |base| {
+            std::fs::write(base.join("character/alice.ttl"), alice_in(room)).unwrap();
+            std::fs::write(base.join("carries/alice.ttl"), alice_carrying(things)).unwrap();
+            std::fs::write(
+                base.join("realm/first/content/kitchen.ttl"),
+                "@prefix rms:  <https://iriref.org/resmud/space#> .\n",
+            )
+            .unwrap();
+            fill(base);
+        })
+        .unwrap_or_else(|e| panic!("the host did not open: {e:?}"))
+    }
+
+    /// Every file under `realm/`, `portal/` and `carries/`, and alice's character atom, by
+    /// its path relative to the base, with its bytes: what a crossing may not change, and
+    /// the one atom it may.
+    pub fn snapshot(&self) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        fn walk(dir: &Path, base: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, base, out);
+                } else {
+                    let rel = path.strip_prefix(base).unwrap().to_path_buf();
+                    out.insert(rel, std::fs::read(&path).unwrap());
+                }
+            }
+        }
+        let mut out = std::collections::BTreeMap::new();
+        for dir in ["realm", "portal", "carries"] {
+            walk(&self.base().join(dir), self.base(), &mut out);
+        }
+        let alice = PathBuf::from("character/alice.ttl");
+        out.insert(
+            alice.clone(),
+            std::fs::read(self.base().join(&alice)).unwrap(),
+        );
+        out
     }
 }

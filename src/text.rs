@@ -10,6 +10,7 @@ const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
 /// Every stored query, by the key it is named under: `urn:resmud:query:id:{query}`.
 pub const QUERIES: &[(&str, &str)] = &[
+    ("accepts", include_str!("../assets/query/accepts.rq")),
     ("affordance", include_str!("../assets/query/affordance.rq")),
     ("closure", include_str!("../assets/query/closure.rq")),
     (
@@ -27,11 +28,13 @@ pub const QUERIES: &[(&str, &str)] = &[
     ),
     ("entailment", include_str!("../assets/query/entailment.rq")),
     ("exit", include_str!("../assets/query/exit.rq")),
+    ("exit-on", include_str!("../assets/query/exit-on.rq")),
     ("exit-to", include_str!("../assets/query/exit-to.rq")),
     ("grant", include_str!("../assets/query/grant.rq")),
     ("held", include_str!("../assets/query/held.rq")),
     ("holds", include_str!("../assets/query/holds.rq")),
     ("inventory", include_str!("../assets/query/inventory.rq")),
+    ("joins", include_str!("../assets/query/joins.rq")),
     ("patch", include_str!("../assets/query/patch.rq")),
     (
         "patch-holding",

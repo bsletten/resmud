@@ -1,0 +1,10 @@
+# The portals a realm accepts, one name per line: each portal its sealed realm atom names by
+# rml:accepts. Run over the realm atom alone (?subject is the realm), so a border reads only
+# that realm's own legislation. A portal opens a way only when both realms it joins accept it.
+PREFIX rml: <urn:resmud:term:name:>
+SELECT ?line ?subject WHERE {
+  ?subject rml:accepts ?portal .
+  FILTER(isIRI(?portal) && STRSTARTS(STR(?portal), "urn:resmud:portal:id:"))
+  BIND(STR(?portal) AS ?line)
+}
+ORDER BY ?line

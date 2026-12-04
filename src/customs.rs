@@ -164,7 +164,7 @@ fn unjudged(who: &str, thing: &str, why: &str) -> Error {
 
 /// What realm `realm` is called in a sentence: its atom's label, its first letter lowered
 /// ("the first realm", "the forge"), or "the {realm}" when it has none that is plain words.
-async fn said(inv: &Invocation<'_>, realm: &str) -> String {
+pub(crate) async fn said(inv: &Invocation<'_>, realm: &str) -> String {
     let atom = format!("urn:resmud:realm:id:{realm}");
     let label = select(
         inv,
