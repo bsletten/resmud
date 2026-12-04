@@ -31,24 +31,31 @@
 //!    source no longer holds it, someone else moved it first; if the source kept changing,
 //!    nothing was taken out of it. Either way the move is refused, as a lost race or as an atom
 //!    that kept changing, and the thing is taken back out of the destination, but only when
-//!    this move's write is what put it there (`put` says whether it added the thing, judged
-//!    from the version its `if-match` wrote over) and the thing is listed somewhere else too
-//!    (the stored `elsewhere` query, over every atom of where things are). A destination that
-//!    already listed the thing gets nothing taken back, and neither does one that is now the
-//!    thing's only holder: that is one player sending the same move twice at once, where the
-//!    other move took the thing out of the source and finished, and giving it back would
-//!    leave it nowhere (CR-01 of the phase 3 review). Such a move is refused as one with
-//!    nothing left to do ("you already carry the lamp"). The take-back is judged by its
-//!    `if-match` write alone, never skipped on a read saying the destination does not hold
-//!    the thing: removing a thing an atom does not list writes the atom as it was, which is
-//!    harmless, and a wrong read would leave the thing in two places. Only a write that truly
-//!    failed (anything but a `Conflict`, which writes nothing) leaves the thing in two places,
-//!    and the player is told so (bsletten/resmud#19: a loser whose read of the source ended
-//!    in a `Conflict` was told "two places" and kept the thing, though the winner had it).
-//!    So a refused move does not leave the thing nowhere, as far as its reads are current
-//!    (item 4). It does not always leave the atoms as they were: the source may have changed
-//!    under it, and a move that could not read whether the thing is elsewhere keeps it in two
-//!    places and says so.
+//!    this move's own write is what put it there: `put` says whether it added the thing,
+//!    judged from the version its `if-match` wrote over. A destination that already listed
+//!    the thing gets nothing taken back. Giving back what another move added is how one player
+//!    sending the same take twice at once lost the lamp (CR-01 of the phase 3 review): the
+//!    second take's `put` added nothing, the first took the lamp out of the room, and the
+//!    second then took the lamp the first had put back out of the carries atom.
+//!
+//!    So each move also reads, before it writes, whether the destination already lists the
+//!    thing. One that did is mending a move that stopped halfway ("drop it to put it right"),
+//!    and goes on to take the thing out of its source. One that did not, and whose `put` then
+//!    finds it listed, met another move putting the same thing in the same place since it
+//!    looked (the same player's, since only a player's own moves put things in what they
+//!    carry, and only a move that finds the thing where it was takes it out): it leaves the
+//!    source to that move and is refused as one with nothing left to do ("you already carry
+//!    the lamp"). Either way the destination is left as the other move made it.
+//!
+//!    The take-back is judged by its `if-match` write alone, never skipped on a read saying
+//!    the destination does not hold the thing: removing a thing an atom does not list writes
+//!    the atom as it was, which is harmless, and a wrong read would leave the thing in two
+//!    places. Only a write that truly failed (anything but a `Conflict`, which writes nothing)
+//!    leaves the thing in two places, and the player is told so (bsletten/resmud#19: a loser
+//!    whose read of the source ended in a `Conflict` was told "two places" and kept the thing,
+//!    though the winner had it). So a refused move does not leave the thing nowhere, as far
+//!    as its reads are current (item 4). It does not always leave the atoms as they were: the
+//!    source may have changed under it.
 //! 4. Reading a file can itself end in `Conflict`. `ikigai-fs` keeps a cached read of a
 //!    file, and a read of it ends in `Conflict` ("changed while read", naming the file) when
 //!    another writer replaced the file and the kernel has not yet cut that cached read, which
@@ -74,7 +81,7 @@
 //! | `take` a thing that is not here, or does not exist | `Conflict` |
 //! | `drop` a thing the actor does not carry | `Conflict` |
 //! | `take`/`drop` that loses a race for the thing, or for an atom that kept changing | `Conflict` |
-//! | `take`/`drop` whose thing another move of the same player put where it was going | `Conflict` |
+//! | `take`/`drop` whose thing another move put where it was going since it looked | `Conflict` |
 //! | `take`/`drop` whose second write, or whose take-back, failed: the thing is in two places | `Conflict` |
 //!
 //! Every refusal names things by the word a player sees (`the lamp`, `the kitchen`), never
@@ -269,28 +276,6 @@ async fn holds(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<bool> 
     Ok(!lines.is_empty())
 }
 
-/// Whether any atom of where things are, other than `at`, lists `thing`: the stored
-/// `elsewhere` query over every one the realm keeps a file for (`holding::atoms`).
-async fn elsewhere(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<bool> {
-    let atoms = crate::holding::atoms(inv).await?.join(" ");
-    if atoms.is_empty() {
-        return Ok(false);
-    }
-    let lines = reread(
-        || {
-            select(
-                inv,
-                ArgRef::Reference(iri("urn:resmud:query:id:elsewhere")),
-                &atoms,
-                json!({ "holder": uri(&at.holder), "thing": uri(thing) }),
-            )
-        },
-        || "where things are kept changing while it was read: try again".to_string(),
-    )
-    .await?;
-    Ok(!lines.is_empty())
-}
-
 /// The content id of the file `file` (`urn:file:…`) as it is now: the `if-match` its next
 /// write carries. It is the id of the bytes alone, which `ikigai-fs` accepts whatever media
 /// type it reads the file as. `None` when the realm keeps no file for it yet: an atom of
@@ -403,8 +388,7 @@ async fn remove(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<bool>
 /// Take `thing` back out of `at`, which this move's own write added it to. Judged by the
 /// `if-match` write alone, never skipped on a read saying `at` does not hold it: removing a
 /// thing an atom does not list writes the atom as it was, which is harmless, and a read that
-/// is wrong would leave the thing in two places. `shift` calls it only when the thing is
-/// listed somewhere else too.
+/// is wrong would leave the thing in two places.
 async fn take_back(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<()> {
     for _ in 0..ATTEMPTS {
         let id = match version(inv, &at.file).await {
@@ -422,21 +406,30 @@ async fn take_back(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<()
 }
 
 /// Move the thing `key` from `from` to `to`: the destination first, then the source, so a
-/// failure between them leaves it in both, never in neither. `mend` is the word that puts a
-/// thing listed in both places right (`drop` after a take), `lost` the refusal when someone
-/// else moved it first, and `already` the refusal when the destination already has it and
-/// this move has nothing left to do.
+/// failure between them leaves it in both, never in neither. `there` is whether the
+/// destination listed the thing when the move looked, before it wrote anything. `mend` is the
+/// word that puts a thing listed in both places right (`drop` after a take), `lost` the
+/// refusal when someone else moved it first, and `already` the refusal when another move put
+/// it in the destination since this one looked, so this one has nothing left to do.
+#[allow(clippy::too_many_arguments)]
 async fn shift(
     inv: &Invocation<'_>,
     key: &str,
     from: &Holding,
     to: &Holding,
+    there: bool,
     mend: &str,
     lost: String,
     already: String,
 ) -> Result<()> {
     let thing = format!("urn:resmud:thing:id:{key}");
     let added = put(inv, to, &thing, key).await?;
+    // Listed now, though not when this move looked: another move put it here meanwhile, and
+    // that move takes it out of the source. Taking it out here too would leave that move
+    // nothing to take, and its take-back would leave the thing nowhere.
+    if !added && !there {
+        return Err(Error::Conflict(already));
+    }
     let two_places = || {
         Error::Conflict(format!(
             "the move did not finish: the {key} is in two places now, {} and {}; {mend} it to \
@@ -456,19 +449,12 @@ async fn shift(
         // The write failed: the thing is in both places, and the player is told so.
         Err(_) => return Err(two_places()),
     };
-    // The destination listed the thing before this move wrote it: nothing here is this move's
-    // to give back.
+    // The destination listed it before this move wrote anything: nothing there is this
+    // move's to give back.
     if !added {
-        return Err(Error::Conflict(already));
+        return Err(Error::Conflict(refused));
     }
-    // This move added it. Give it back only if it is somewhere else too: if the destination is
-    // its only holder, another move of the same player took it out of the source and finished,
-    // and giving it back would leave it nowhere. A move that cannot tell keeps it in both.
-    match elsewhere(inv, to, &thing).await {
-        Ok(true) => {}
-        Ok(false) => return Err(Error::Conflict(already)),
-        Err(_) => return Err(two_places()),
-    }
+    // This move added it, and did not take it out of its source: give it back.
     match take_back(inv, to, &thing).await {
         Ok(()) => Err(Error::Conflict(refused)),
         Err(_) => Err(two_places()),
@@ -553,8 +539,9 @@ pub fn take() -> AsyncFnEndpoint {
             let here = Holding::room(&room);
             let mine = Holding::carried(&me);
             let name = format!("urn:resmud:thing:id:{thing}");
+            let carried = holds(inv, &mine, &name).await?;
             if !holds(inv, &here, &name).await? {
-                return Err(Error::Conflict(if holds(inv, &mine, &name).await? {
+                return Err(Error::Conflict(if carried {
                     format!("you already carry the {thing}")
                 } else {
                     format!("the {thing} is not here: look to see what is in the {room}")
@@ -565,6 +552,7 @@ pub fn take() -> AsyncFnEndpoint {
                 &thing,
                 &here,
                 &mine,
+                carried,
                 "drop",
                 format!("someone else took the {thing} first: look to see what is in the {room}"),
                 format!("you already carry the {thing}"),
@@ -588,16 +576,20 @@ pub fn drop() -> AsyncFnEndpoint {
             let thing = thing_arg(inv)?;
             let room = place(inv, &me).await?;
             let mine = Holding::carried(&me);
-            if !holds(inv, &mine, &format!("urn:resmud:thing:id:{thing}")).await? {
+            let here = Holding::room(&room);
+            let name = format!("urn:resmud:thing:id:{thing}");
+            if !holds(inv, &mine, &name).await? {
                 return Err(Error::Conflict(format!(
                     "you do not carry the {thing}: look to see what you carry"
                 )));
             }
+            let there = holds(inv, &here, &name).await?;
             shift(
                 inv,
                 &thing,
                 &mine,
-                &Holding::room(&room),
+                &here,
+                there,
                 "take",
                 format!(
                     "the {thing} left your hands before you could drop it: look to see where it is"

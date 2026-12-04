@@ -427,14 +427,16 @@ transaction. So:
   edge takes the thing back out of the destination by an `if-match` write alone, never skipped on
   a read saying it is not there (removing a thing an atom does not list rewrites the atom as it
   was), and refuses the move. It gives back only what its own write added (`put` says whether
-  the version it wrote over already listed the thing), and only while the thing is listed
-  somewhere else too (the stored `elsewhere` query, over every atom of where things are): when
-  one player sends the same take twice at once, both write the lamp into one carries atom, one
-  takes it out of the room and finishes, and the other giving it back would leave it nowhere.
-  That move is refused as one with nothing left to do ("You already carry the lamp.";
-  `tests/move.rs`, `one_player_moving_one_thing_twice_at_once_never_loses_it`). Only a write
-  that truly failed, or a move that could not read whether the thing is elsewhere, leaves the
-  thing in two places and says so.
+  the version it wrote over already listed the thing). When one player sends the same take
+  twice at once, both write the lamp into one carries atom; before this rule, the second, whose
+  write added nothing, took back the lamp the first had put there, and the lamp was nowhere. A
+  move also reads, before it writes, whether the destination lists the thing already: one that
+  did is mending a move that stopped halfway, and takes the thing out of its source; one that
+  did not, but whose `put` finds the thing there, met another move putting it there since it
+  looked, leaves the source to that move, and is refused as one with nothing left to do ("You
+  already carry the lamp."; `tests/move.rs`,
+  `one_player_moving_one_thing_twice_at_once_never_loses_it`). Only a write that truly failed
+  leaves the thing in two places and says so.
   The race this closes (issue #19): reading the source's version ended in `Conflict` when the
   winner had just replaced the file and the kernel had not yet cut `ikigai-fs`'s cached read of
   it, and the loser was told "two places" and kept the lamp the winner had. A version read that
