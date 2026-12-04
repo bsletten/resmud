@@ -19,9 +19,11 @@
 //! **The two writes.** Files have no transaction, so a failure between the writes must be
 //! visible, never silent:
 //!
-//! 1. The destination is written FIRST, then the thing is removed from the source, so the
-//!    worst case is a thing listed in two places, never a thing nowhere. A player who meets
-//!    it is told so, in words, and told the move that puts it right.
+//! 1. The destination is written FIRST, then the thing is removed from the source, so a
+//!    failure between one move's two writes leaves the thing listed in two places, never
+//!    nowhere. A player who meets it is told so, in words, and told the move that puts it
+//!    right. That is a promise about one move. Two opposite moves of a thing already listed in
+//!    two places, run at once, can still leave it nowhere (item 3).
 //! 2. Every write carries `if-match`: the content id of the atom as the edge read it, which
 //!    `ikigai-fs` (0.4.1) checks under a lock and refuses with `Conflict` when the file has
 //!    changed since. A destination that changed is read again and the move retried, a few
@@ -56,6 +58,18 @@
 //!    though the winner had it). So a refused move does not leave the thing nowhere, as far
 //!    as its reads are current (item 4). It does not always leave the atoms as they were: the
 //!    source may have changed under it.
+//!
+//!    What the mend does not cover. The same move sent twice at once is mended, in every
+//!    round the tests run. One interleaving, read from the code and not observed, could still
+//!    lose the thing: a second move that looks after the first move's `put` and before its
+//!    remove sees the thing in both places, mends, and takes it out of the source, so the
+//!    first finds the source empty and takes back what it added. Opposite moves lose it
+//!    outright (bsletten/resmud#24, open, and older than this rule): while a thing is listed
+//!    in two places, a `take` and a `drop` of it sent at once each find it already where they
+//!    put it, so each mends by taking it out of where it was, which is where the other means
+//!    to leave it. Both answer success and no atom lists the thing. `if-match` cannot see
+//!    this, since each write is current against its own file. The proposed claim atom would
+//!    (the design's "Open decision: one claim per thing").
 //! 4. Reading a file can itself end in `Conflict`. `ikigai-fs` keeps a cached read of a
 //!    file, and a read of it ends in `Conflict` ("changed while read", naming the file) when
 //!    another writer replaced the file and the kernel has not yet cut that cached read, which
