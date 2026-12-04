@@ -61,6 +61,22 @@ pub fn holding(kind: &'static str, key: &'static str) -> AsyncFnEndpoint {
     let id = format!("resmud-holding-{kind}");
     AsyncFnEndpoint::new(id.clone(), move |inv| {
         Box::pin(async move {
+            // Only ever read: a move or a verb writes these atoms, through their files. Any
+            // verb but a read (and Meta, which describes it) is refused, never answered as a
+            // read, so a write here is not reported as done (review WR-09).
+            if !matches!(inv.request.verb, Verb::Source | Verb::Meta) {
+                return Err(Error::Unsupported {
+                    verb: Some(inv.request.verb),
+                    detail: format!(
+                        "what a {} holds is only read here: take, drop or a verb changes it",
+                        if kind == "content" {
+                            "room"
+                        } else {
+                            "character"
+                        }
+                    ),
+                });
+            }
             let holder = inv.bindings.get(key).unwrap_or_default().to_string();
             if !is_key(&holder) {
                 return Err(Error::InvalidArgument {

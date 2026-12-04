@@ -284,7 +284,8 @@ Building it showed the first design was wrong, or silent, in these places:
   write condition, and only an endpoint can refuse. Only the moves and the runner write a
   character's atoms: no raw request does. A raw `sink` to another character's public name, to
   what it carries, or to either file's name writes nothing, at the door and on the kernel under a
-  player's capability (`tests/door.rs`,
+  player's capability; what a character carries, and what a room contains, answer only a read,
+  and refuse a `sink` as Unsupported rather than answer it as one (`tests/door.rs`,
   `a_raw_sink_at_the_door_cannot_write_another_characters_atoms`; `tests/refusal.rs`,
   `a_raw_request_cannot_write_another_characters_atoms`).
 - **A missing holding atom reads as empty, and the game never leaves one missing** (resmud#57).

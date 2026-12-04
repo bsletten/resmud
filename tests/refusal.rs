@@ -720,12 +720,16 @@ fn a_raw_request_cannot_write_another_characters_atoms() {
     );
     assert_eq!(bobs(&w), before);
     // What bob carries is answered by the holding endpoint, which only ever READS its file,
-    // whatever the verb: the sink is answered with what bob carries (nothing yet), and
-    // writes nothing.
+    // so a sink there is refused as one it does not answer (review WR-09: it used to answer
+    // the sink with what bob carries, a write reported as done), and writes nothing.
+    let refused = w.play("sink urn:resmud:character:id:bob:carries gone");
+    assert!(
+        matches!(refused, Err(Error::Unsupported { .. })),
+        "{refused:?}"
+    );
     assert_eq!(
-        w.play("sink urn:resmud:character:id:bob:carries gone")
-            .unwrap(),
-        ""
+        said(&refused),
+        "That cannot be done to it: ask what you can do here."
     );
     assert_eq!(bobs(&w), before, "the holding endpoint wrote nothing");
     // The files' own names are inside the realm's level, out of every caller's reach.
