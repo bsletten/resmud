@@ -329,10 +329,11 @@ A verb that creates a character can say where it is: the placing triple
   evicted recomputes (about 17 ms, below). A host serving a realm that large sets the bound
   (`Kernel::with_cache_policy`).
 - **A verb that places a thing** reads every atom of where things are in the realm (each room's
-  contents and each character's carries the world lists), through the stored `held` query, before
-  it writes: whether a thing is held anywhere is a question over all of them. The answer is cached
-  by those atoms, so it recomputes only after a move or a verb wrote one. A verb that places
-  nothing reads none of them.
+  contents and each character's carries, listed from the `content/` and `carries/` directories,
+  never from the world's list), through the stored `held` query, before it writes: whether a
+  thing is held anywhere is a question over all of them. The answer is cached by those atoms, so
+  it recomputes only after a move or a verb wrote one. A verb that places nothing reads none of
+  them.
 - **Never joined into a cached resource:** anything uncacheable. There is no LLM in this build.
 
 ## Refusals
