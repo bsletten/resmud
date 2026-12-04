@@ -553,3 +553,73 @@ impl Host {
         out
     }
 }
+
+/// The war golem (docs/design/travel.md, "A war golem tries the garden"; Q8): a character
+/// whose own atom says it is a character that does damage 6, and nothing about weapons, in
+/// the glade. A traveler must be a character to `go`, and the realm's untyped floor refuses a
+/// character atom that says it is no kind at all, so it says `a rm:Character`; that it is a
+/// weapon is left to entailment (rm:damage's domain is rm:Weapon, rdfs2). With `damage` false
+/// it is the same golem with no `rm:damage` line.
+pub fn golem(damage: bool) -> String {
+    let mut atom = String::from(
+        "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+         @prefix rms:  <https://iriref.org/resmud/space#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n\
+         <urn:resmud:character:id:golem> a rm:Character ;\n    \
+         rdfs:label \"war golem\" ;\n",
+    );
+    if damage {
+        atom.push_str("    rm:damage 6 ;\n");
+    }
+    atom.push_str(
+        "    rm:description \"A war golem of riveted iron, taller than the door it came through.\" .\n\n\
+         <urn:resmud:room:id:glade> rms:contains <urn:resmud:character:id:golem> .\n",
+    );
+    atom
+}
+
+impl Host {
+    /// The three realms and the portals, with alice in the glade carrying nothing, and the war
+    /// golem ([`golem`]) beside her with an empty carries atom of its own.
+    pub fn with_golem(damage: bool) -> Host {
+        Host::traveling("glade", &[], |base| {
+            std::fs::write(base.join("character/golem.ttl"), golem(damage)).unwrap();
+            std::fs::write(
+                base.join("carries/golem.ttl"),
+                "@prefix rm:   <https://iriref.org/resmud/core#> .\n",
+            )
+            .unwrap();
+        })
+    }
+
+    /// The golem's player's capability ([`resmud::player_of`]).
+    pub fn golem_player(&self) -> Capability {
+        resmud::player_of(&self.realms, "golem")
+    }
+
+    /// One REPL line, as the golem's player, in its personal corridor.
+    pub fn play_golem(&self, line: &str) -> Result<String> {
+        self.play_as(line, &self.golem_player(), resmud::corridor("golem"))
+    }
+
+    /// Every file under the base, by its path relative to it, with its bytes.
+    pub fn everything(&self) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+        fn walk(dir: &Path, base: &Path, out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>) {
+            let Ok(entries) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in entries {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    walk(&path, base, out);
+                } else {
+                    let rel = path.strip_prefix(base).unwrap().to_path_buf();
+                    out.insert(rel, std::fs::read(&path).unwrap());
+                }
+            }
+        }
+        let mut out = std::collections::BTreeMap::new();
+        walk(self.base(), self.base(), &mut out);
+        out
+    }
+}

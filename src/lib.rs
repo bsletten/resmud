@@ -645,11 +645,11 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
             template("urn:resmud:character:id:{character}:carries"),
             holding::holding("carries", "character"),
         );
-    // A thing's or a room's home realm, the realm a character is in, and a thing's closure and
-    // customs in a realm. Tried
-    // before the resource map, for the same reason: its thing and room views would otherwise
-    // take `blaster:realm` as a thing's key.
-    let realm_names = EndpointSpace::new()
+    // A thing's or a room's home realm, the realm a character is in, and the closure and
+    // customs in a realm of a thing, and of a character judged as a thing (the traveler at a
+    // border). Tried before the resource map, for the same reason: its thing and room views
+    // would otherwise take `blaster:realm` as a thing's key.
+    let mut realm_names = EndpointSpace::new()
         .bind(
             template("urn:resmud:thing:id:{thing}:realm"),
             home::home("thing", keys.clone()),
@@ -661,15 +661,22 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         .bind(
             template("urn:resmud:character:id:{character}:realm"),
             home::current(keys.clone()),
-        )
-        .bind(
-            template("urn:resmud:realm:id:{realm}:closure:thing:id:{thing}"),
-            customs::closure(keys.clone()),
-        )
-        .bind(
-            template("urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"),
-            customs::customs(keys.clone()),
         );
+    for kind in customs::JUDGED {
+        realm_names = realm_names
+            .bind(
+                template(&format!(
+                    "urn:resmud:realm:id:{{realm}}:closure:{kind}:id:{{{kind}}}"
+                )),
+                customs::closure(keys.clone(), kind),
+            )
+            .bind(
+                template(&format!(
+                    "urn:resmud:realm:id:{{realm}}:customs:{kind}:id:{{{kind}}}"
+                )),
+                customs::customs(keys.clone(), kind),
+            );
+    }
     // A character's atoms belong to no realm (travel decision 1): they live beside `realm/`,
     // in `character/` and `carries/`, so leaving a realm is only a change of place. They keep
     // the names the edges, `holding` and the runner have always used for them

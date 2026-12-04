@@ -761,3 +761,63 @@ fn two_crossings_carrying_the_blaster_at_once_never_skip_a_border() {
         ],
     );
 }
+
+/// PLAY-02 (travel.md, "A war golem tries the garden"): a war golem whose own atom says only
+/// that it is a character doing damage 6, and declares no weapon class, goes west from the
+/// glade. The first realm's customs judge what the traveler IS, by its own closure there, and
+/// by entailment (rm:damage's domain is rm:Weapon) it is a weapon: refused as Conflict in the
+/// shape's own words, which name what it is and never who plays it, and nothing is written.
+#[test]
+fn a_war_golem_is_refused_at_the_garden_by_entailment() {
+    let h = Host::with_golem(true);
+    // Its atom declares no weapon class, while its closure in the first realm holds one.
+    let atom = h.file("character/golem.ttl");
+    assert!(atom.contains("rm:damage 6"), "{atom}");
+    assert!(!atom.contains("Weapon"), "{atom}");
+    let closure = h
+        .play_golem("source urn:resmud:realm:id:first:closure:character:id:golem")
+        .unwrap();
+    assert!(
+        closure.contains(
+            "<urn:resmud:character:id:golem> \
+             <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> \
+             <https://iriref.org/resmud/core#Weapon> ."
+        ),
+        "{closure}"
+    );
+    let before = h.everything();
+    let refused = h.play_golem("sink urn:resmud:verb:name:go west");
+    assert!(
+        matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+        "{refused:?}"
+    );
+    let sentence = said(&refused);
+    assert_eq!(
+        sentence,
+        "You cannot go west: the war golem is a weapon, and the first realm admits none."
+    );
+    assert!(!sentence.contains("urn:"), "{sentence}");
+    assert_eq!(before, h.everything(), "something was written");
+    assert_eq!(
+        h.play_golem("source urn:resmud:character:id:golem:place")
+            .unwrap(),
+        "glade"
+    );
+}
+
+/// The control for PLAY-02: the same golem without `rm:damage` crosses into the garden, so
+/// the refusal above was entailment's, from that one line of its own atom.
+#[test]
+fn a_golem_that_does_no_damage_crosses_into_the_garden() {
+    let h = Host::with_golem(false);
+    assert!(!h.file("character/golem.ttl").contains("rm:damage"));
+    assert_eq!(
+        h.play_golem("sink urn:resmud:verb:name:go west").unwrap(),
+        "You go west, to the garden."
+    );
+    assert_eq!(
+        h.play_golem("source urn:resmud:character:id:golem:place")
+            .unwrap(),
+        "garden"
+    );
+}

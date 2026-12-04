@@ -40,10 +40,15 @@ pub(crate) fn not_seen(name: &str) -> Error {
 /// thing:id:{thing}` says it) admits the thing `thing` into realm `realm`: it says
 /// `rml:customs` for that realm, and no `rml:refusal`. Nothing else admits.
 pub(crate) fn admits(answer: &[u8], realm: &str, thing: &str) -> bool {
+    admits_named(answer, realm, &format!("urn:resmud:thing:id:{thing}"))
+}
+
+/// [`admits`] for whatever `subject` names, a thing or a traveler judged as one
+/// (`urn:resmud:character:id:{c}`, from `…:customs:character:id:{c}`).
+pub(crate) fn admits_named(answer: &[u8], realm: &str, subject: &str) -> bool {
     let answer = String::from_utf8_lossy(answer);
-    let customs = format!(
-        "<urn:resmud:thing:id:{thing}> <{LOCAL_VOCABULARY}customs> <urn:resmud:realm:id:{realm}> ."
-    );
+    let customs =
+        format!("<{subject}> <{LOCAL_VOCABULARY}customs> <urn:resmud:realm:id:{realm}> .");
     answer.lines().any(|line| line.trim() == customs)
         && !answer.contains(&format!("<{LOCAL_VOCABULARY}refusal>"))
 }

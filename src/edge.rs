@@ -24,7 +24,15 @@
 //!       and that joins this exit and an exit of the room it leads to (`rml:joins`, the stored
 //!       `joins`). None is `Conflict`; two or more both realms accept are two ways between
 //!       one pair of realms, which opens neither (D-04);
-//!    3. what she brings in: the destination's customs over each thing she carries, through
+//!    3. what she is: the destination's customs over the traveler herself, judged as a thing
+//!       by her own closure in that realm
+//!       (`urn:resmud:realm:id:{realm}:customs:character:id:{c}`): her own atom read by the
+//!       core and space vocabularies, never her player, her standing or a face (travel.md,
+//!       "Customs judge what you carry, never who you are"). A refusal is `Conflict` in the
+//!       shape's own words ("You cannot go west: the war golem is a weapon, and the first realm
+//!       admits none."), nothing is written, and what she carries is not judged; customs that
+//!       cannot judge her refuse the crossing as for a thing she carries;
+//!    4. what she brings in: the destination's customs over each thing she carries, through
 //!       its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`).
 //!       Only an answer that says `rml:customs` and no `rml:refusal` admits a thing. A thing
 //!       the destination refuses STAYS BEHIND (D-01): the crossing is not refused, and she is
@@ -148,6 +156,7 @@
 //! | `go` a way that leads to a room this world does not hold, or in no realm it hosts | `Conflict` |
 //! | `go` into another realm without the grant to play | `Denied` |
 //! | `go` into another realm through no portal both realms accept, or through two | `Conflict` |
+//! | `go` into a realm whose customs refuse the traveler herself | `Conflict` |
 //! | `go` into a realm whose customs cannot judge a thing she carries | `Conflict` |
 //! | `go` whose atom kept changing, attempt after attempt | `Conflict` |
 //! | `take` a thing that is not here, does not exist, or the room's realm does not admit | `Conflict` |
@@ -166,7 +175,7 @@ use ikigai_core::{
 use serde_json::json;
 
 use crate::query::{construct, reread, select, text, uri};
-use crate::sight::admits;
+use crate::sight::{admits, admits_named};
 use crate::{character_iri, iri, is_key, CAP_PLAY, DIRECTIONS, SPACE_VOCABULARY, VOCABULARY};
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
@@ -800,13 +809,7 @@ async fn customs(
             Ok(true) => {}
             Ok(false) => behind.push((label_of(inv, key).await, key.to_string())),
             Err(e) if read_again(&e) => return Err(e),
-            Err(_) => {
-                let who = crate::customs::said(inv, there).await;
-                return Err(cannot(
-                    bearing,
-                    format!("{who} could not judge what you carry, so you did not go: try again"),
-                ));
-            }
+            Err(_) => return Err(could_not_judge(inv, there, bearing).await),
         }
     }
     if behind.is_empty() {
@@ -820,12 +823,60 @@ async fn customs(
         .collect())
 }
 
+/// The refusal for a crossing into realm `there` whose customs cannot judge the traveler or
+/// what she carries: fail closed, before any write.
+async fn could_not_judge(inv: &Invocation<'_>, there: &str, bearing: &str) -> Error {
+    let who = crate::customs::said(inv, there).await;
+    cannot(
+        bearing,
+        format!("{who} could not judge what you carry, so you did not go: try again"),
+    )
+}
+
+/// The customs of realm `there` over character `me` herself, judged as a thing by her own
+/// closure there (`urn:resmud:realm:id:{realm}:customs:character:id:{c}`): what she is, never
+/// who. An admission is `Ok`. A refusal is `Conflict`, "you cannot go {bearing}: " and then the
+/// customs' lines, joined as the verb runner joins its own ("; "). Customs that cannot judge
+/// her refuse the crossing (fail closed), unless the read met a file being replaced, which the
+/// attempt reads again.
+async fn traveler(inv: &Invocation<'_>, me: &str, there: &str, bearing: &str) -> Result<()> {
+    let name = format!("urn:resmud:realm:id:{there}:customs:character:id:{me}");
+    let answer = match inv.source(&iri(&name)).await {
+        Ok(answer) => answer,
+        Err(e) if read_again(&e) => return Err(e),
+        Err(_) => return Err(could_not_judge(inv, there, bearing).await),
+    };
+    if admits_named(&answer.bytes, there, &character_iri(me)) {
+        return Ok(());
+    }
+    let lines = select(
+        inv,
+        ArgRef::Inline(
+            format!(
+                "SELECT ?line WHERE {{ ?it <{}refusal> ?refusal . BIND(STR(?refusal) AS ?line) }} \
+                 ORDER BY ?line",
+                crate::LOCAL_VOCABULARY
+            )
+            .into_bytes(),
+        ),
+        &name,
+        json!({}),
+    )
+    .await;
+    match lines {
+        Ok(lines) if !lines.is_empty() => Err(cannot(bearing, lines.join("; "))),
+        Err(e) if read_again(&e) => Err(e),
+        _ => Err(could_not_judge(inv, there, bearing).await),
+    }
+}
+
 /// The border, judged for one attempt of `go` from where character `me` is (`room`, read
 /// after the version of her atom): the exit on `bearing`; the room it leads to, which this
 /// world must hold; both rooms' home realms. Within one realm that is all. Into another: the
 /// grant to play, before anything about the crossing is read (who is asking before what); the
-/// one portal both realms accept that joins this exit; and the destination's customs over
-/// everything she carries, which say what stays behind.
+/// one portal both realms accept that joins this exit; the destination's customs over the
+/// traveler herself; and its customs over everything she carries, which say what stays
+/// behind.
 async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Result<Way> {
     let room_iri = format!("urn:resmud:room:id:{room}");
     let to = select(
@@ -894,7 +945,10 @@ async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Re
         return Err(nowhere());
     };
     portal(inv, bearing, (&here, &there), exit, (&to, &key)).await?;
-    // (c) What she brings in: the destination's customs over everything she carries. What
+    // (c) What she is: the destination's customs over the traveler herself, by her own
+    // closure there. A refusal refuses the crossing, and what she carries is not judged.
+    traveler(inv, me, &there, bearing).await?;
+    // (d) What she brings in: the destination's customs over everything she carries. What
     // it refuses stays behind; what it cannot judge refuses the crossing.
     let behind = customs(inv, me, (&here, &there), bearing).await?;
     Ok(Way { to, key, behind })
