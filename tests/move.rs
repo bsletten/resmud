@@ -173,6 +173,109 @@ fn two_players_taking_one_thing_at_once_leave_exactly_one_holding_it() {
     }
 }
 
+/// Write a character `who` into the kitchen with nothing carried, as the race above writes bob.
+fn cook(w: &World, who: &str) {
+    std::fs::write(
+        w.root().join(format!("character/{who}.ttl")),
+        format!(
+            "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+             @prefix rms: <https://iriref.org/resmud/space#> .\n\
+             @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+             <urn:resmud:character:id:{who}> a rm:Character ; rdfs:label \"{who}\" ;\n    \
+             rm:description \"A cook.\" .\n\
+             <urn:resmud:room:id:kitchen> rms:contains <urn:resmud:character:id:{who}> .\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        w.root().join(format!("carries/{who}.ttl")),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n",
+    )
+    .unwrap();
+}
+
+/// The race above, heavier: four players reach for the lamp at once, many rounds over. A round
+/// that goes wrong says everything it saw: every player's answer, refusals in the words a
+/// player reads, and which carries atoms list the lamp (bsletten/resmud#19).
+#[test]
+fn many_players_taking_one_thing_at_once_never_leave_a_loser_holding_it() {
+    let w = World::new();
+    for who in ["bob", "carol", "dave"] {
+        cook(&w, who);
+    }
+    let players = [
+        ("alice", w.alice()),
+        ("bob", resmud::player(&w.realm, "bob")),
+        ("carol", resmud::player(&w.realm, "carol")),
+        ("dave", resmud::player(&w.realm, "dave")),
+    ];
+    for round in 0..32 {
+        let barrier = Arc::new(Barrier::new(players.len()));
+        let answers: Vec<_> = std::thread::scope(|s| {
+            let handles: Vec<_> = players
+                .iter()
+                .map(|(who, cap)| {
+                    let (barrier, kernel) = (Arc::clone(&barrier), Arc::clone(&w.kernel));
+                    s.spawn(move || {
+                        barrier.wait();
+                        let answer = block_on(kernel.issue_in(
+                            repl("sink urn:resmud:verb:name:take lamp"),
+                            cap,
+                            resmud::corridor(who),
+                        ));
+                        (*who, answer)
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let winners: Vec<_> = answers
+            .iter()
+            .filter(|(_, answer)| answer.is_ok())
+            .map(|(who, _)| *who)
+            .collect();
+        let holding: Vec<_> = players
+            .iter()
+            .map(|(who, _)| *who)
+            .filter(|who| lists_lamp(&w, &format!("carries/{who}.ttl")))
+            .collect();
+        let in_kitchen = lists_lamp(&w, "content/kitchen.ttl");
+        let report = || {
+            let said: Vec<_> = answers
+                .iter()
+                .map(|(who, answer)| match answer {
+                    Ok(_) => format!("{who}: took it"),
+                    Err(e) => format!("{who}: {e:?}, read as \"{}\"", resmud::refusal(e)),
+                })
+                .collect();
+            format!(
+                "round {round}\n  {}\n  carries listing the lamp: {holding:?}\n  \
+                 the kitchen lists it: {in_kitchen}",
+                said.join("\n  ")
+            )
+        };
+        assert_eq!(winners.len(), 1, "{}", report());
+        for (who, answer) in &answers {
+            if let Err(e) = answer {
+                assert!(matches!(e, Error::Conflict(_)), "{}", report());
+                assert!(resmud::is_plain(&resmud::refusal(e)), "{}", report());
+                assert!(!holding.contains(who), "{}", report());
+            }
+        }
+        let winner = winners[0];
+        assert_eq!(holding, [winner], "{}", report());
+        assert!(!in_kitchen, "{}", report());
+        let cap = &players.iter().find(|(who, _)| *who == winner).unwrap().1;
+        w.play_as(
+            "sink urn:resmud:verb:name:drop lamp",
+            cap,
+            resmud::corridor(winner),
+        )
+        .unwrap();
+        assert!(lists_lamp(&w, "content/kitchen.ttl"), "round {round}");
+    }
+}
+
 #[test]
 fn a_verb_placing_a_thing_while_a_player_takes_one_loses_neither_write() {
     let w = World::new();
