@@ -348,3 +348,59 @@ fn a_verb_placing_a_thing_while_a_player_takes_one_loses_neither_write() {
         assert!(!lists_lamp(&w, "carries/alice.ttl"), "round {round}");
     }
 }
+
+/// One player sending the same move twice at once (CR-01 of the phase 3 review): both reach
+/// for the lamp, so the second `put` finds it already listed and adds nothing. Whatever each
+/// is told, the lamp ends in exactly one place, never nowhere, and a refusal is a plain
+/// Conflict. Then both drop it at once, and the same holds the other way.
+#[test]
+fn one_player_moving_one_thing_twice_at_once_never_loses_it() {
+    let w = World::new();
+    let alice = w.alice();
+    let both = |line: &'static str| -> Vec<_> {
+        let barrier = Arc::new(Barrier::new(2));
+        std::thread::scope(|s| {
+            let handles: Vec<_> = (0..2)
+                .map(|_| {
+                    let (barrier, kernel, cap) =
+                        (Arc::clone(&barrier), Arc::clone(&w.kernel), &alice);
+                    s.spawn(move || {
+                        barrier.wait();
+                        block_on(kernel.issue_in(repl(line), cap, resmud::corridor("alice")))
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        })
+    };
+    for round in 0..32 {
+        for (line, mine, kitchen) in [
+            ("sink urn:resmud:verb:name:take lamp", true, false),
+            ("sink urn:resmud:verb:name:drop lamp", false, true),
+        ] {
+            let answers = both(line);
+            let said: Vec<_> = answers
+                .iter()
+                .map(|answer| match answer {
+                    Ok(rep) => String::from_utf8_lossy(&rep.bytes).into_owned(),
+                    Err(e) => format!("{e:?}"),
+                })
+                .collect();
+            let report = format!(
+                "round {round}, {line}: {said:?}\n  alice carries it: {}\n  the kitchen \
+                 lists it: {}",
+                lists_lamp(&w, "carries/alice.ttl"),
+                lists_lamp(&w, "content/kitchen.ttl")
+            );
+            assert!(answers.iter().any(Result::is_ok), "{report}");
+            for answer in &answers {
+                if let Err(e) = answer {
+                    assert!(matches!(e, Error::Conflict(_)), "{report}");
+                    assert!(resmud::is_plain(&resmud::refusal(e)), "{report}");
+                }
+            }
+            assert_eq!(lists_lamp(&w, "carries/alice.ttl"), mine, "{report}");
+            assert_eq!(lists_lamp(&w, "content/kitchen.ttl"), kitchen, "{report}");
+        }
+    }
+}
