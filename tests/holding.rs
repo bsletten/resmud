@@ -333,3 +333,88 @@ fn creating_a_room_needs_a_grant_for_its_contents_too() {
     assert!(!w.root().join("content/cellar.ttl").exists());
     assert!(!w.file("world.txt").contains("cellar"));
 }
+
+/// A verb that puts the lamp in the garden: a placement, which a verb may make only of a thing
+/// no one else holds.
+const STASH: &str = r#"(graph
+  (prefix (rms "https://iriref.org/resmud/space#"))
+  ((iri "urn:resmud:room:id:garden") rms:contains (iri "urn:resmud:thing:id:lamp")))"#;
+
+/// The refusal for a verb that would place a thing someone holds: it names the thing and the
+/// verb, never who holds it, whom the player may not see.
+const STASH_REFUSED: &str = "The lamp is already somewhere else, so the verb stash does not run.";
+
+/// The atoms of where things are, as they are now.
+fn holdings(w: &World) -> [String; 3] {
+    [
+        w.file("content/kitchen.ttl"),
+        w.file("content/garden.ttl"),
+        w.file("carries/alice.ttl"),
+    ]
+}
+
+#[test]
+fn a_verb_cannot_place_a_thing_that_is_already_in_a_room() {
+    let w = World::new();
+    w.publish("stash", STASH);
+    let before = holdings(&w);
+    let refused = w.play("sink urn:resmud:verb:id:stash");
+    assert!(
+        is(&refused, |e| matches!(e, Error::Conflict(_))),
+        "{refused:?}"
+    );
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert!(resmud::is_plain(&said), "{said}");
+    assert_eq!(said, STASH_REFUSED);
+    assert_eq!(holdings(&w), before, "a refused verb writes nothing");
+}
+
+#[test]
+fn a_verb_cannot_place_a_thing_someone_carries() {
+    let w = World::new();
+    w.publish("stash", STASH);
+    assert_eq!(
+        w.play("sink urn:resmud:verb:name:take lamp").unwrap(),
+        "You take the lamp."
+    );
+    let before = holdings(&w);
+    let refused = w.play("sink urn:resmud:verb:id:stash");
+    assert!(
+        is(&refused, |e| matches!(e, Error::Conflict(_))),
+        "{refused:?}"
+    );
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert!(resmud::is_plain(&said), "{said}");
+    assert_eq!(said, STASH_REFUSED);
+    // Who holds it, and where, is not the player's to learn from a refusal.
+    assert!(!said.contains("alice"), "{said}");
+    assert!(!said.contains("kitchen"), "{said}");
+    assert_eq!(holdings(&w), before, "a refused verb writes nothing");
+}
+
+#[test]
+fn a_verb_can_place_a_thing_where_it_already_is() {
+    let w = World::new();
+    w.publish(
+        "settle",
+        r#"(graph
+  (prefix (rms "https://iriref.org/resmud/space#"))
+  ((iri "urn:resmud:room:id:kitchen") rms:contains (iri "urn:resmud:thing:id:lamp")))"#,
+    );
+    let garden = w.file("content/garden.ttl");
+    assert_eq!(
+        w.play("sink urn:resmud:verb:id:settle").unwrap(),
+        "You settle."
+    );
+    // Not a second holding: the kitchen already lists the lamp, and lists it once.
+    assert_eq!(
+        w.file("content/kitchen.ttl")
+            .matches("urn:resmud:thing:id:lamp")
+            .count(),
+        1
+    );
+    assert_eq!(w.file("content/garden.ttl"), garden);
+    assert!(!w
+        .file("carries/alice.ttl")
+        .contains("urn:resmud:thing:id:lamp"));
+}

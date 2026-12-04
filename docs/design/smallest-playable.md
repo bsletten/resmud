@@ -210,9 +210,16 @@ Building it showed the first design was wrong, or silent, in six places:
   contents atom and `<character> rm:carries <thing>` the character's carries atom. So a grant can
   cover where things are (`urn:cap:resmud:write:content`) without covering the rooms themselves,
   and the sample author's grant does. A plan only ADDS to a contents or carries atom; taking a
-  thing out of a room stays the moves' job. The runner writes a created thing before the atom that
-  places it, so a failure between them leaves a thing nowhere, never a room listing a thing that
-  does not exist (`tests/play.rs`, `a_verb_can_create_a_thing_and_place_it_here`).
+  thing out of a room stays the moves' job. And it adds only a thing no one else holds: before
+  any write, the stored `held` query (`urn:resmud:query:id:held`, built on `holds`) reads the
+  plan and every other atom of where things are the world lists, and a plan that places a thing
+  another room contains or another character carries is refused as Conflict ("The lamp is already
+  somewhere else, so the verb stash does not run."), naming the thing and the verb, never the
+  holder, whom the player may not see. Placing a thing where it already is runs, and a thing the
+  same plan creates is held nowhere yet (`tests/holding.rs`). The runner writes a created thing
+  before the atom that places it, so a failure between them leaves a thing nowhere, never a room
+  listing a thing that does not exist (`tests/play.rs`,
+  `a_verb_can_create_a_thing_and_place_it_here`).
 - **A verb can place a character it creates** (resmud#61). A character's place is the triple
   `<room> rms:contains <character>` in the character's OWN atom, so the runner names that
   triple's atom by its object, the character, not its subject, the room: hiring bob into the
@@ -293,6 +300,11 @@ A verb that creates a character can say where it is: the placing triple
   default bound of 4,096. With the default bound such a scan evicts, and a look whose answer was
   evicted recomputes (about 17 ms, below). A host serving a realm that large sets the bound
   (`Kernel::with_cache_policy`).
+- **A verb that places a thing** reads every atom of where things are in the realm (each room's
+  contents and each character's carries the world lists), through the stored `held` query, before
+  it writes: whether a thing is held anywhere is a question over all of them. The answer is cached
+  by those atoms, so it recomputes only after a move or a verb wrote one. A verb that places
+  nothing reads none of them.
 - **Never joined into a cached resource:** anything uncacheable. There is no LLM in this build.
 
 ## Refusals
@@ -304,6 +316,7 @@ A verb that creates a character can say where it is: the placing triple
 | `drop lamp` when you do not carry it | **Conflict** |
 | a take or a drop that loses a race for the thing (someone else moved it first), or whose atoms kept changing | **Conflict**: "Someone else took the lamp first: …" |
 | a take or a drop that stopped between its two writes | **Conflict**, saying the thing is in two places and which move puts it right |
+| a verb that would place a thing another room contains or another character carries | **Conflict**: "The lamp is already somewhere else, so the verb stash does not run.", never naming the holder |
 | a direction, thing or verb that is not a name | **InvalidArgument** |
 | a caller who plays no character, or a principal that is not a character | **Denied** |
 | a move or a verb without `urn:cap:resmud:play` or `urn:cap:resmud:verb:run` | **Denied**, by the declared capability floor |
@@ -321,9 +334,9 @@ A verb that creates a character can say where it is: the placing triple
 | writing an atom by its public name | **Unsupported** |
 | reading or writing the realm's files from outside it | **Unresolved** |
 
-Every row is tested in `tests/refusal.rs`, `tests/play.rs` or `tests/move.rs`, including the verb runner's two
-quieter paths, a verb name that is not a name and a plan that writes nothing (PR 4). A refused
-request writes nothing. A blank word counts as a word left out because the `ikigai` REPL sends a
+Every row is tested in `tests/refusal.rs`, `tests/play.rs`, `tests/move.rs` or `tests/holding.rs`,
+including the verb runner's two quieter paths, a verb name that is not a name and a plan that
+writes nothing (PR 4). A refused request writes nothing. A blank word counts as a word left out because the `ikigai` REPL sends a
 `sink` with nothing after its target as empty content, never as none.
 
 ## Done means
@@ -396,6 +409,8 @@ transaction. So:
   in that moment sees it twice. A version read from a cache that another process's write made
   stale (two kernels on one realm directory, which the design does not do) fails every `if-match`
   and refuses the move after four attempts, rather than writing over that process's change.
+  Two verbs placing the same unheld thing at the same moment can both land, one in each place,
+  because the runner's `held` check and its write are not one step.
   A store with transactions (`ikigai-store`, once it is on core 0.3) would make the move one write.
 - **Creating a holding atom is not compared.** The first move into a room or character with no
   holding atom writes the file without `if-match`, since there is no version to name. `ikigai-fs`

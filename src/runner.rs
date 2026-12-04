@@ -24,6 +24,15 @@
 //! 4. **The shapes**: each rewritten atom (the stored `patch` CONSTRUCT) is checked against
 //!    the realm's shapes in a corridor holding only the candidate and the shapes (the stored
 //!    `validate` query). A violation is `InvalidArgument`, naming the thing and the rule.
+//!    Before that, an atom of where things are is refused as `Conflict` if the plan places a
+//!    thing another holder already holds (the stored `held` query), so a verb cannot hold one
+//!    thing in two places: "the lamp is already somewhere else, so the verb stash does not
+//!    run". It names the thing and the verb, never the holder, whom the player may not see.
+//!    Whether a thing is held anywhere is a question over every atom of where things are, so
+//!    the query reads them all but the one being written. The world lists them, and its lines
+//!    are filtered here in code, as `sight::characters` filters them, because nothing
+//!    in a named request filters a text's lines. Step 5 checks again on every retry. A thing
+//!    the same plan creates is held nowhere yet, so creating and placing it still runs.
 //! 5. **The write**: every atom, under the clamp. A new atom also joins the world's list. A
 //!    room or a character the verb creates gets its atom of where things are too (the room's
 //!    contents, what the character carries), written after it, so the clamp must cover both.
@@ -316,6 +325,59 @@ async fn violations(
     .await
 }
 
+/// Whether `name` names an atom of where things are: a room's contents
+/// (`urn:resmud:room:id:{room}:content`) or what a character carries
+/// (`urn:resmud:character:id:{c}:carries`).
+fn is_holding_atom(name: &str) -> bool {
+    let room = name
+        .strip_prefix("urn:resmud:room:id:")
+        .and_then(|rest| rest.strip_suffix(":content"));
+    let character = name
+        .strip_prefix("urn:resmud:character:id:")
+        .and_then(|rest| rest.strip_suffix(":carries"));
+    room.or(character).is_some_and(is_key)
+}
+
+/// Step 4's guard for `atom`, an atom of where things are that `holder` holds things in by
+/// `how`: refuse, as `Conflict` and before anything is written, a plan that places a thing
+/// another holder already holds. The stored `held` query reads the plan and every other atom
+/// of where things are the world lists, so its answer is cached by the atoms it read.
+async fn held_elsewhere(
+    inv: &Invocation<'_>,
+    verb: &str,
+    atom: &Atom,
+    (holder, how): (&str, &str),
+    plan: &str,
+    target: &str,
+) -> Result<()> {
+    let world = read_text(inv, "urn:resmud:world").await?;
+    let mut graphs = vec![plan];
+    graphs.extend(
+        world
+            .lines()
+            .map(str::trim)
+            .filter(|line| *line != atom.name && is_holding_atom(line)),
+    );
+    let held = select(
+        inv,
+        ArgRef::Reference(iri("urn:resmud:query:id:held")),
+        &graphs.join(" "),
+        json!({
+            "holder": uri(holder),
+            "how": uri(how),
+            "plan": uri(plan),
+            "target": uri(target),
+        }),
+    )
+    .await?;
+    match held.first() {
+        Some(thing) => Err(Error::Conflict(format!(
+            "the {thing} is already somewhere else, so the verb {verb} does not run"
+        ))),
+        None => Ok(()),
+    }
+}
+
 /// Step 4 for one atom: the atom as the plan rewrites it, checked against the realm's
 /// `shapes`, and the version of its file it was read at (`None` when there is no file yet,
 /// so the write creates it). The version is read FIRST: a later version than the one the
@@ -338,6 +400,7 @@ async fn patched(
     // atom takes the plan's triples about its subject.
     let candidate = match atom.holding() {
         Some((holder, how)) => {
+            held_elsewhere(inv, verb, atom, (&holder, &how), plan, target).await?;
             construct(
                 inv,
                 "patch-holding",

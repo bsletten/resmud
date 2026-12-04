@@ -1,0 +1,40 @@
+# Whether a verb's plan places a thing that another holder already holds: one line per such
+# thing (its key), none when there is none. It is the guard the concern in
+# patch-holding.rq asked for, run before that patch is written: a thing is held in one place.
+#
+# Built on holds.rq, in its shape: a SELECT answering a line when the answer is yes. For the
+# one atom of where things are being written, ?holder and ?how say whose it is and how it
+# holds (rms:contains for a room's contents, rm:carries for what a character carries), as
+# patch-holding.rq binds them; ?plan is the plan's graph and ?target the thing the verb was
+# run on, which fills the plan's placeholder <urn:resmud:argument:name:target>.
+#
+# The graphs it is given are the plan and every OTHER atom of where things are in the realm
+# (each room's contents, each character's carries), because whether a thing is held anywhere
+# is a question over all of them. The runner lists them from the world in code, as sight
+# filters the world's lines, since nothing in a named request filters a text's lines. A thing
+# the same plan creates is held nowhere yet, and a placement into the atom that already lists
+# the thing is not a second holding (that atom is not among the graphs).
+#
+# ?holder, ?how, ?plan and ?target are bound by the caller; the VALUES row only puts the bound
+# names in scope, which a binding needs.
+SELECT DISTINCT ?line ?holder ?how ?plan ?target WHERE {
+  VALUES (?holder ?how ?target) { (UNDEF UNDEF UNDEF) }
+  GRAPH ?plan { ?planned ?how ?value }
+  BIND(IF(?planned = <urn:resmud:argument:name:target>, ?target, ?planned) AS ?s)
+  BIND(IF(?value = <urn:resmud:argument:name:target>, ?target, ?value) AS ?thing)
+  FILTER(?s = ?holder && STRSTARTS(STR(?thing), "urn:resmud:thing:id:"))
+  GRAPH ?atom {
+    {
+      ?other <https://iriref.org/resmud/space#contains> ?thing .
+      FILTER(STRSTARTS(STR(?other), "urn:resmud:room:id:"))
+    }
+    UNION
+    {
+      ?other <https://iriref.org/resmud/core#carries> ?thing .
+      FILTER(STRSTARTS(STR(?other), "urn:resmud:character:id:"))
+    }
+  }
+  FILTER(?atom != ?plan)
+  BIND(STRAFTER(STR(?thing), "urn:resmud:thing:id:") AS ?line)
+}
+ORDER BY ?line
