@@ -25,6 +25,7 @@ pub const QUERIES: &[(&str, &str)] = &[
     ("exit", include_str!("../assets/query/exit.rq")),
     ("exit-to", include_str!("../assets/query/exit-to.rq")),
     ("grant", include_str!("../assets/query/grant.rq")),
+    ("held", include_str!("../assets/query/held.rq")),
     ("holds", include_str!("../assets/query/holds.rq")),
     ("inventory", include_str!("../assets/query/inventory.rq")),
     ("patch", include_str!("../assets/query/patch.rq")),
@@ -38,6 +39,10 @@ pub const QUERIES: &[(&str, &str)] = &[
     ("remove", include_str!("../assets/query/remove.rq")),
     ("sees", include_str!("../assets/query/sees.rq")),
     ("subject", include_str!("../assets/query/subject.rq")),
+    (
+        "unsupported",
+        include_str!("../assets/query/unsupported.rq"),
+    ),
     ("validate", include_str!("../assets/query/validate.rq")),
 ];
 
