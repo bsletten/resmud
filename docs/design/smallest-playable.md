@@ -264,13 +264,18 @@ Building it showed the first design was wrong, or silent, in six places:
   written there too (`tests/holding.rs`,
   `a_character_a_verb_creates_is_written_outside_every_realm`). A player may write both
   directories, which is what lets a verb create a new character (a verb writes no more than its
-  caller holds). So the rule is **create yes, overwrite no**: the runner writes a character's
-  atom, or what it carries, create-only (`if-none-match=*`, `ikigai-fs` 0.4.2) when it does not
-  exist yet, and rewrites one that exists only when the caller acts as that character
-  (`Capability::acts_as`). Anything else is refused as Denied before any write ("The verb rename
-  would rewrite bob's character, and only bob's own player may change it once it exists."), so
-  no verb rewrites, moves or hands a thing to a character that exists unless it runs for that
-  character's own player (`tests/refusal.rs`). It is Denied because it is about who is asking,
+  caller holds). So the rule is **create yes, overwrite no, and only with the character**: the
+  runner writes a character's atom, or what it carries, create-only (`if-none-match=*`,
+  `ikigai-fs` 0.4.2) when it does not exist yet, and rewrites one that exists only when the
+  caller acts as that character (`Capability::acts_as`). For another character, a verb creates
+  its atom only while nothing of it exists (no carries file either), and creates what it carries
+  only in the plan that creates the character: a character whose carries file was never written
+  is still a character, since holding reads that file as empty (review WR-02). Anything else is
+  refused as Denied before any write ("The verb rename would rewrite bob's character, and only
+  bob's own player may change it once it exists."; "The verb gift would change what bob carries,
+  and only bob's own player may change it, or the verb that creates bob."), so no verb rewrites,
+  moves or hands a thing to a character that exists unless it runs for that character's own
+  player (`tests/refusal.rs`). It is Denied because it is about who is asking,
   not the state of the world (travel decision 2). The rule lives in one function in the runner's
   patch step, judged before the held guard and the shapes, and again on every retry; a create
   that loses to another writer is read again and judged as the atom that now exists. The moves

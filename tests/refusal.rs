@@ -746,3 +746,97 @@ fn a_raw_request_cannot_write_another_characters_atoms() {
         assert_eq!(bobs(&w), before, "{line} wrote nothing");
     }
 }
+
+// ---- a character's atoms: only with the character (D-06 again, review WR-02) -----------
+//
+// Whether a character exists is not whether one of its two files does: holding reads a
+// missing carries file as an empty graph, so a character whose carries file was never
+// written is still a character. A verb may create what another character carries only in
+// the plan that creates that character, and may create a character's atom only while
+// nothing of that character exists yet.
+
+/// Bob's character atom, written by hand into the kitchen, with no carries file.
+const BOB: &str = "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+     @prefix rms: <https://iriref.org/resmud/space#> .\n\
+     @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+     <urn:resmud:character:id:bob> a rm:Character ; rdfs:label \"Bob\" ;\n    \
+     rm:description \"A cook.\" .\n\
+     <urn:resmud:room:id:kitchen> rms:contains <urn:resmud:character:id:bob> .\n";
+
+/// A verb that makes a pebble and hands it to bob.
+const GIFT: &str = r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:thing:id:pebble") a rm:Item)
+  ((iri "urn:resmud:thing:id:pebble") rdfs:label "pebble")
+  ((iri "urn:resmud:thing:id:pebble") rm:description "A smooth gray pebble.")
+  ((iri "urn:resmud:character:id:bob") rm:carries (iri "urn:resmud:thing:id:pebble")))"#;
+
+#[test]
+fn a_verb_cannot_hand_a_thing_to_a_character_with_no_carries_file() {
+    let w = World::new();
+    grant(&w, &["thing", "carries"]);
+    std::fs::write(w.path("character/bob.ttl"), BOB).unwrap();
+    w.publish("gift", GIFT);
+    let refused = w.play("sink urn:resmud:verb:id:gift");
+    assert!(is(&refused, denied), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The verb gift would change what bob carries, and only bob's own player may change it, or the verb that creates bob."
+    );
+    assert!(
+        !w.path("carries/bob.ttl").exists(),
+        "bob's carries file was not created"
+    );
+    assert!(!w.path("thing/pebble.ttl").exists(), "nothing was written");
+}
+
+#[test]
+fn a_verb_cannot_write_the_character_of_one_whose_carries_file_exists() {
+    let w = World::new();
+    grant(&w, &["character", "carries"]);
+    std::fs::write(
+        w.path("carries/bob.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n",
+    )
+    .unwrap();
+    w.publish(
+        "claim",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:character:id:bob") a rm:Character)
+  ((iri "urn:resmud:character:id:bob") rdfs:label "Bob")
+  ((iri "urn:resmud:character:id:bob") rm:description "A stranger's idea of bob."))"#,
+    );
+    let refused = w.play("sink urn:resmud:verb:id:claim");
+    assert!(is(&refused, denied), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The verb claim would write bob's character, and only bob's own player may change it once bob exists."
+    );
+    assert!(!w.path("character/bob.ttl").exists());
+}
+
+#[test]
+fn a_verb_that_creates_a_character_can_hand_it_a_thing() {
+    // Hiring bob still works, and the plan that creates him may also give him something:
+    // his carries atom is created with him.
+    let w = World::new();
+    grant(&w, &["thing", "character", "carries"]);
+    let hire_and_gift = HIRE.strip_suffix(')').unwrap().to_string()
+        + r#"
+  ((iri "urn:resmud:thing:id:pebble") a rm:Item)
+  ((iri "urn:resmud:thing:id:pebble") rdfs:label "pebble")
+  ((iri "urn:resmud:thing:id:pebble") rm:description "A smooth gray pebble.")
+  ((iri "urn:resmud:character:id:bob") rm:carries (iri "urn:resmud:thing:id:pebble")))"#;
+    w.publish("hire", &hire_and_gift);
+    assert_eq!(w.play("sink urn:resmud:verb:id:hire").unwrap(), "You hire.");
+    assert!(w.file("character/bob.ttl").contains("A cook."));
+    assert!(w
+        .file("carries/bob.ttl")
+        .contains("urn:resmud:thing:id:pebble"));
+    assert_eq!(
+        w.play("source urn:resmud:character:id:bob:inventory")
+            .unwrap(),
+        "You carry the pebble. A smooth gray pebble."
+    );
+}

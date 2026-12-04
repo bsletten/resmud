@@ -123,7 +123,10 @@ What the build now holds, and how:
   move or hand a thing to a character that exists is refused, unless it runs for that
   character's own player, in a sentence that names the verb and the character and says who may
   change it (`The verb rename would rewrite bob's character, and only bob's own player may change
-  it once it exists.`; `tests/refusal.rs`).
+  it once it exists.`; `tests/refusal.rs`). That holds for a character whose carries file was
+  never written too: a verb hands a thing to another character only in the plan that creates
+  that character (`The verb gift would change what bob carries, and only bob's own player may
+  change it, or the verb that creates bob.`).
 - **A room and an inventory list their things in one order, every time.** The contents line and
   the inventory line each list their things by label, and two things with the same label by their
   names, so a screen-reader user hears the same room the same way on every look, whatever order
@@ -221,4 +224,5 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-03 | A player who loses a race for a thing never keeps it, and is never told the thing is in two places when it is not (bsletten/resmud#19). |
 | 2026-12-03 | A verb that would place a thing someone already holds is refused, naming the thing and never the holder: `The lamp is already somewhere else, so the verb stash does not run.` |
 | 2026-12-03 | A character's atoms live beside `realm/`, outside every realm, and a verb that would change a character that exists is refused unless it runs for that character's own player: `The verb rename would rewrite bob's character, and only bob's own player may change it once it exists.` |
+| 2026-12-04 | A verb cannot hand a thing to a character whose carries file was never written, unless the same verb creates that character: `The verb gift would change what bob carries, and only bob's own player may change it, or the verb that creates bob.` |
 | 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |

@@ -25,12 +25,16 @@
 //!    to no realm (they live beside `realm/`, travel decision 1). A player may write both
 //!    directories, so a verb can create a new character; but once one exists, only its own
 //!    player may change it. So each such atom is judged by `condition` from the version
-//!    its patch reads FIRST: one with no file yet is written create-only (`if-none-match=*`),
-//!    one that exists is rewritten only for a caller who acts as that character, and any
-//!    other is `Denied` before anything is written: "the verb rename would rewrite bob's
-//!    character, and only bob's own player may change it once it exists" (or "would change
-//!    what bob carries"). Who is asking is judged before the state the plan meets, and again
-//!    on every retry of step 6.
+//!    its patch reads FIRST. One that exists is rewritten only for a caller who acts as that
+//!    character. One with no file yet is written create-only (`if-none-match=*`): another
+//!    character's atom only while nothing of that character exists (no carries file
+//!    either), and what another character carries only in the plan that creates that
+//!    character, since a character whose carries file was never written is still a
+//!    character (review WR-02). Any other is `Denied` before anything is written: "the verb
+//!    rename would rewrite bob's character, and only bob's own player may change it once it
+//!    exists", "the verb gift would change what bob carries, and only bob's own player may
+//!    change it, or the verb that creates bob". Who is asking is judged before the state the
+//!    plan meets, and again on every retry of step 6.
 //!
 //!    **Why this is code.** No stored query sees who is asking (a composition is answered
 //!    the same for every caller), only a request carries a write condition such as
@@ -415,48 +419,73 @@ fn kept_changing(what: &str, verb: &str) -> String {
 
 /// Step 4: the condition a write of `atom` carries, read at version `read` (`None` when
 /// there is no file yet), or the refusal for verb `verb`: the one place that decides who may
-/// write a character's atom or what it carries.
+/// write a character's atom or what it carries. `born` names the characters this plan
+/// creates (their atom has no file yet).
 ///
 /// - An atom that exists is rewritten with `if-match` its version, so a write in between is
 ///   not lost; for a character's atom or what it carries, only when the caller acts as that
-///   character (`Capability::acts_as`, which root does for everyone). Anyone else is `Denied`:
-///   once a character exists, only its own player may change it (travel decision 2: a
-///   refusal about who is asking is `Denied`).
-/// - A character's atom or what it carries that does not exist yet is created create-only,
-///   `if-none-match=*` (`ikigai-fs` 0.4.2), so a verb can create a new character but never
-///   overwrite one created meanwhile: that write is a `Conflict`, the atom is read again, and
-///   this rule judges the atom that now exists.
+///   character (`Capability::acts_as`, which root does for everyone).
+/// - The caller's own character's atoms that do not exist yet are created create-only,
+///   `if-none-match=*` (`ikigai-fs` 0.4.2), so nothing created meanwhile is overwritten:
+///   that write is a `Conflict`, the atom is read again, and this rule judges it again.
+/// - Another character's atom that does not exist yet is created create-only too, so a verb
+///   can create a new character (#16, hiring bob), but only while nothing of that character
+///   exists: not if its carries file is already there.
+/// - What another character carries is created only in the plan that creates that
+///   character (D-06 as revised after review). Holding reads a missing carries file as
+///   empty, so a character with no carries file is still one, and handing it a thing is a
+///   change to what it carries like any other (review WR-02).
+/// - Anything else written to another character's atoms is `Denied`: once a character
+///   exists, only its own player may change it (travel decision 2: a refusal about who is
+///   asking is `Denied`).
 /// - Any other atom with no file yet is written unconditionally, as before.
 ///
 /// Code, because no stored query sees who is asking, only a request carries a write
 /// condition, and only an endpoint can refuse.
-fn condition(
+async fn condition(
     inv: &Invocation<'_>,
     verb: &str,
     atom: &Atom,
     read: &Option<String>,
+    born: &[String],
 ) -> Result<Option<(&'static str, String)>> {
     let owned = matches!(atom.kind.as_str(), "character" | "carries");
+    let key = &atom.key;
+    let own = owned && inv.capability.acts_as(&crate::character_iri(key));
+    let create = || Ok(Some(("if-none-match", "*".to_string())));
     match read {
-        None if owned => Ok(Some(("if-none-match", "*".to_string()))),
-        None => Ok(None),
-        Some(id) if !owned || inv.capability.acts_as(&crate::character_iri(&atom.key)) => {
-            Ok(Some(("if-match", id.clone())))
-        }
-        Some(_) => {
-            let key = &atom.key;
-            Err(Error::Denied(if atom.kind == "character" {
-                format!(
-                    "the verb {verb} would rewrite {key}'s character, \
-                     and only {key}'s own player may change it once it exists"
-                )
+        Some(id) if !owned || own => Ok(Some(("if-match", id.clone()))),
+        None if !owned => Ok(None),
+        None if own => create(),
+        None if atom.kind == "character" => {
+            let carries = atom
+                .holding_atom()
+                .expect("a character's atom has a carries atom");
+            if exists(inv, &carries).await? {
+                Err(Error::Denied(format!(
+                    "the verb {verb} would write {key}'s character, \
+                     and only {key}'s own player may change it once {key} exists"
+                )))
             } else {
-                format!(
-                    "the verb {verb} would change what {key} carries, \
-                     and only {key}'s own player may change it once it exists"
-                )
-            }))
+                create()
+            }
         }
+        None if born.iter().any(|b| b == key) => create(),
+        None => Err(Error::Denied(format!(
+            "the verb {verb} would change what {key} carries, \
+             and only {key}'s own player may change it, or the verb that creates {key}"
+        ))),
+        Some(_) => Err(Error::Denied(if atom.kind == "character" {
+            format!(
+                "the verb {verb} would rewrite {key}'s character, \
+                 and only {key}'s own player may change it once it exists"
+            )
+        } else {
+            format!(
+                "the verb {verb} would change what {key} carries, \
+                 and only {key}'s own player may change it once it exists"
+            )
+        })),
     }
 }
 
@@ -466,6 +495,7 @@ fn condition(
 /// read FIRST: a later version than the one the patch read fails the write's `if-match`, so
 /// the write is judged on what it rewrites. Who may write it is judged next, before the state
 /// the plan meets (the held guard) and the shapes.
+#[allow(clippy::too_many_arguments)]
 async fn patched(
     inv: &Invocation<'_>,
     verb: &str,
@@ -473,9 +503,10 @@ async fn patched(
     plan: &str,
     target: &str,
     shapes: &[u8],
+    born: &[String],
 ) -> Result<Patched> {
     let read = crate::edge::version(inv, &atom.file()).await?;
-    let condition = condition(inv, verb, atom, &read)?;
+    let condition = condition(inv, verb, atom, &read, born).await?;
     let graph = if read.is_some() {
         format!("{plan} {}", atom.name)
     } else {
@@ -629,6 +660,14 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
                 }
             }
             atoms.extend(implied);
+            // The characters this plan creates: their atom has no file yet. What another
+            // character carries is created only along with that character (step 4).
+            let mut born = Vec::new();
+            for atom in atoms.iter().filter(|atom| atom.kind == "character") {
+                if !exists(inv, atom).await? {
+                    born.push(atom.key.clone());
+                }
+            }
             for atom in &atoms {
                 let token = format!("{CAP_WRITE_PREFIX}{}", atom.kind);
                 if !clamp.allows(&token) {
@@ -646,7 +685,7 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
             let shapes = inv.source(&iri(&realm.shape_iri())).await?.bytes;
             let mut written = Vec::new();
             for atom in atoms {
-                let patch = patched(inv, &verb, &atom, &plan, &target, &shapes).await?;
+                let patch = patched(inv, &verb, &atom, &plan, &target, &shapes, &born).await?;
                 written.push((atom, patch));
             }
 
@@ -698,7 +737,7 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
                     }
                     attempts += 1;
                     (candidate, read, condition) =
-                        patched(inv, &verb, &atom, &plan, &target, &shapes).await?;
+                        patched(inv, &verb, &atom, &plan, &target, &shapes, &born).await?;
                 }
                 if read.is_none() {
                     created.push(atom.name.clone());
