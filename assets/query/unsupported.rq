@@ -14,7 +14,32 @@
 # "not on a property's values". An sh:class anywhere but as the one constraint of an sh:not
 # is "class". Predicates outside the SHACL namespace (rdf:type, rdfs:subClassOf, a list's
 # rdf:first) are data, not constraints, and are never named.
+#
+# A construct made only of predicates the check reads can still be one it does not reach,
+# and each is named too, because a constraint the check never applies passes every write
+# (phase 3 review, CR-04, WR-03, WR-04):
+#
+# - "a count that is not on a targeted shape's property": an sh:minCount or sh:maxCount on
+#   a shape that is not the sh:property of a shape with an sh:targetClass, or that has no
+#   sh:path (a property shape with its own sh:targetClass, a count on a node shape).
+# - "a property shape with a target of its own": the check applies a property shape only to
+#   the targets of the shape that names it.
+# - "not on a shape with no target": an sh:not on a shape with no sh:targetClass and no
+#   sh:path (the check reads sh:not only on a targeted node shape).
+# - "what a room contains", "what a character carries": an sh:path of rms:contains or
+#   rm:carries. A holder's type is in its own atom and what it holds is in another, so a
+#   candidate never carries both, and the moves do not run the shapes at all.
+# - "a count that is not a whole number", "a count below zero": an sh:minCount or
+#   sh:maxCount that is not an xsd:integer of zero or more, which the check cannot compare.
+#
+# SHACL Core ignores a constraint component it does not know, such as one from DASH; this
+# query names only predicates in the SHACL namespace, and declaring a component of one's own
+# needs sh:parameter, which it names, so a declared component refuses. An undeclared one is
+# ignored here as SHACL ignores it.
 PREFIX sh: <http://www.w3.org/ns/shacl#>
+PREFIX rm: <https://iriref.org/resmud/core#>
+PREFIX rms: <https://iriref.org/resmud/space#>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 SELECT DISTINCT ?line WHERE {
   GRAPH <urn:resmud:candidate:shape> {
     {
@@ -61,6 +86,41 @@ SELECT DISTINCT ?line WHERE {
         }
       }
       BIND("class" AS ?name)
+    }
+    UNION
+    {
+      ?s ?c ?n .
+      FILTER(?c IN (sh:minCount, sh:maxCount))
+      FILTER(NOT EXISTS { ?shape sh:targetClass ?t ; sh:property ?s }
+             || NOT EXISTS { ?s sh:path ?p })
+      BIND("a count that is not on a targeted shape's property" AS ?name)
+    }
+    UNION
+    {
+      ?s sh:targetClass ?t .
+      FILTER EXISTS { ?shape sh:property ?s }
+      BIND("a property shape with a target of its own" AS ?name)
+    }
+    UNION
+    {
+      ?s sh:not ?o .
+      FILTER NOT EXISTS { ?s sh:targetClass ?t }
+      FILTER NOT EXISTS { ?s sh:path ?p }
+      BIND("not on a shape with no target" AS ?name)
+    }
+    UNION
+    {
+      ?s sh:path ?o .
+      FILTER(?o IN (rms:contains, rm:carries))
+      BIND(IF(?o = rms:contains, "what a room contains", "what a character carries") AS ?name)
+    }
+    UNION
+    {
+      ?s ?c ?n .
+      FILTER(?c IN (sh:minCount, sh:maxCount))
+      FILTER(!isLiteral(?n) || DATATYPE(?n) != xsd:integer || ?n < 0)
+      BIND(IF(isLiteral(?n) && DATATYPE(?n) = xsd:integer, "a count below zero",
+              "a count that is not a whole number") AS ?name)
     }
   }
   BIND(CONCAT("the realm's shapes use ", ?name, ", which this check can't read yet") AS ?line)

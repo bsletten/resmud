@@ -364,3 +364,32 @@ unreadable! {
         "the realm's shapes use not on a property's values, which this check can't read yet.",
         "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:property [ sh:path rm:part ; sh:not [ sh:class rm:Weapon ] ] .";
 }
+
+// ---- after the phase 3 review -----------------------------------------------------------
+
+unreadable! {
+    a_property_shape_with_its_own_target_refuses_every_write:
+        "the realm's shapes use a count that is not on a targeted shape's property, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> a sh:PropertyShape ; sh:targetClass rm:Item ; sh:path rm:damage ; sh:maxCount 0 .";
+    a_count_on_a_shape_with_no_path_refuses_every_write:
+        "the realm's shapes use a count that is not on a targeted shape's property, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:minCount 1 .";
+    a_reached_property_shape_with_a_target_of_its_own_refuses_every_write:
+        "the realm's shapes use a property shape with a target of its own, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:property <urn:resmud:realm:id:first:shape:t:damage> . <urn:resmud:realm:id:first:shape:t:damage> sh:targetClass rm:Weapon ; sh:path rm:damage ; sh:maxCount 0 .";
+    a_not_on_a_shape_with_no_target_refuses_every_write:
+        "the realm's shapes use not on a shape with no target, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:not [ sh:class rm:Weapon ] .";
+    a_shape_on_what_a_character_carries_refuses_every_write:
+        "the realm's shapes use what a character carries, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Character ; sh:property [ sh:path rm:carries ; sh:maxCount 0 ] .";
+    a_shape_on_what_a_room_contains_refuses_every_write:
+        "the realm's shapes use what a room contains, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rms:Room ; sh:property [ sh:path rms:contains ; sh:maxCount 3 ] .";
+    a_count_that_is_not_a_whole_number_refuses_every_write:
+        "the realm's shapes use a count that is not a whole number, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:property [ sh:path rm:damage ; sh:minCount \"1\" ] .";
+    a_count_below_zero_refuses_every_write:
+        "the realm's shapes use a count below zero, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:property [ sh:path rm:damage ; sh:maxCount -1 ] .";
+}
