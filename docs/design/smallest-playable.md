@@ -23,7 +23,11 @@ what changed and why.
 ## Resource map
 
 Names are singular, the type first, and every partition is by a named key. The realm's
-directory is `realm/first/`.
+directory is `realm/first/`. A character's two atoms are not in it: a character belongs to no
+realm (travel decision 1), so its atom and what it carries live beside `realm/`, outside every
+realm, in `character/` and `carries/`. A realm is opened at the directory that holds all three
+(`Realm::new(id, base)`), and both of the character directories must exist there, since the realm
+serves them as file mounts and a mount whose directory is missing serves nothing.
 
 | set | name | kind | how |
 |---|---|---|---|
@@ -32,8 +36,8 @@ directory is `realm/first/`.
 | room | `urn:resmud:room:id:{room}` | **atom** (`room/{room}.ttl`) | `rms:Room`, its label, `rm:description`, its exits (`rms:exit` → `rms:bearing`, `rms:leadsTo`). It does **not** say what it contains |
 | room contents | `urn:resmud:room:id:{room}:content` | **atom** (`content/{room}.ttl`), read by code | what lies in the room: one `<room> rms:contains <thing>` triple per thing. Things only: a character's place stays in its own atom. A file that is not there reads as an empty graph (see [Missing holding atoms](#missing-holding-atoms)) |
 | thing | `urn:resmud:thing:id:{thing}` | **atom** (`thing/{thing}.ttl`) | `rm:Item`, its label, `rm:description`. It says **nothing** about where it is, so a move never rewrites it |
-| character | `urn:resmud:character:id:{character}` | **atom** (`character/{character}.ttl`) | `rm:Character`, its label, `rm:description`, and where it is (`<room> rms:contains <character>`). It does **not** list what it carries |
-| carried things | `urn:resmud:character:id:{character}:carries` | **atom** (`carries/{character}.ttl`), read by code | what the character carries: one `<character> rm:carries <thing>` triple per thing. A file that is not there reads as an empty graph |
+| character | `urn:resmud:character:id:{character}` | **atom** (`character/{character}.ttl`, beside `realm/`, outside every realm) | `rm:Character`, its label, `rm:description`, and where it is (`<room> rms:contains <character>`). It does **not** list what it carries. A verb may create one; once it exists, only that character's own player may change it |
+| carried things | `urn:resmud:character:id:{character}:carries` | **atom** (`carries/{character}.ttl`, beside `realm/`, outside every realm), read by code | what the character carries: one `<character> rm:carries <thing>` triple per thing. A file that is not there reads as an empty graph. Like the character's atom, only its own player may change it once it exists |
 | author | `urn:resmud:author:id:{author}`, `…:key` | **atom** (`author/{author}.ttl`, `author/{author}.pub.pem`) | the author's registered key (`rml:key`) and the grant their verbs run under (`rml:grant`, game tokens such as `urn:cap:resmud:write:thing`) |
 | world | `urn:resmud:world` | **atom** (`world.txt`, a list of names) | the realm's atoms, the contents and carries atoms included. The union is `urn:sparql:*`'s own: each listed graph is loaded and the default graph is their union. No question the game asks reads it any more; a verb that creates an atom adds it here |
 | place | `urn:resmud:character:id:{character}:place` | composition | the stored `place` query over the character's atom alone; answers the room's key |
@@ -82,7 +86,9 @@ things are moved from views to code with resmud#57, so that a missing one reads 
 - **Sealed names.** The verb runner refuses (Denied) any plan that writes a name under
   `urn:resmud:realm:` (the realm atom and its shapes) or `urn:resmud:author:`, before anything is
   written, and no player's capability holds a file write on `realm.ttl`, `shape.ttl` or `author/`.
-  Changing what may exist, or who may write, is legislation, not play.
+  Changing what may exist, or who may write, is legislation, not play. A player may write
+  `character/` and `carries/`, beside `realm/`, but a verb may only create another character's
+  atoms there, never rewrite them: once a character exists, only its own player may change it.
 - **The realm's internals** run in a `Level`. Each atom's public name is a Source-only view, so a
   caller cannot write an atom by its name (`sink urn:resmud:thing:id:lamp` is Unsupported), and the
   files (`urn:file:*`) are unreachable from outside the realm (Unresolved).
@@ -223,14 +229,16 @@ Building it showed the first design was wrong, or silent, in six places:
 - **A verb can place a character it creates** (resmud#61). A character's place is the triple
   `<room> rms:contains <character>` in the character's OWN atom, so the runner names that
   triple's atom by its object, the character, not its subject, the room: hiring bob into the
-  kitchen writes `character/bob.ttl` (and bob's new carries atom), never the kitchen's atom or
-  its contents atom, and needs `urn:cap:resmud:write:character`, not `…:write:room`. The place
-  is written in the same atom as the character, so there is no moment when one exists without
-  the other. A character is in one room, so for a character that exists the plan's place
-  REPLACES the one its atom said: a verb that may write characters can move one, without an
-  exit, as it could already rewrite anything else about it (`tests/holding.rs`,
+  kitchen writes `character/bob.ttl` (and bob's new carries atom), both create-only and beside
+  `realm/`, never the kitchen's atom or its contents atom, and needs
+  `urn:cap:resmud:write:character`, not `…:write:room`. The place is written in the same atom as
+  the character, so there is no moment when one exists without the other. A character is in one
+  room, so for a character that exists the plan's place REPLACES the one its atom said: a verb
+  that may write characters can move its caller's own character without an exit, as it can
+  rewrite anything else about it (`tests/holding.rs`,
   `a_verb_that_creates_a_character_can_place_it` and
-  `a_verb_that_places_a_character_replaces_where_it_was`).
+  `a_verb_that_places_a_character_replaces_where_it_was`). Moving another character that exists
+  is that character's own player's to do (next bullet but one).
 - **A verb writes with `if-match` too** (resmud#62). The runner reads each atom's version before it
   patches it, and writes every atom that exists with `if-match` that version, as the moves do. A
   take, a drop or another verb that wrote the atom meanwhile fails the write as Conflict, and the
@@ -240,6 +248,34 @@ Building it showed the first design was wrong, or silent, in six places:
   before that one stay written: a thing the verb created may be nowhere, as after any failure
   between its writes. `tests/move.rs` races a verb placing a pebble against a take of the lamp
   from the same room and checks that neither write is lost.
+- **A character's atoms belong to no realm, and only its own player changes them once they
+  exist** (travel decision 1; EXIT-01, EXIT-02). Alice's atom and what she carries moved from
+  `realm/first/` to `character/alice.ttl` and `carries/alice.ttl`, beside `realm/`, so leaving a
+  realm is only a change of place: no realm has to let a character go. The realm reaches them by
+  two file mounts beside `realm/`, under the names it always used (`urn:file:character/{c}.ttl`,
+  `urn:file:carries/{c}.ttl`), inside its `Level`, so the moves, `holding` and the runner did not
+  change their names and no caller outside the realm reaches them. A character a verb creates is
+  written there too (`tests/holding.rs`,
+  `a_character_a_verb_creates_is_written_outside_every_realm`). A player may write both
+  directories, which is what lets a verb create a new character (a verb writes no more than its
+  caller holds). So the rule is **create yes, overwrite no**: the runner writes a character's
+  atom, or what it carries, create-only (`if-none-match=*`, `ikigai-fs` 0.4.2) when it does not
+  exist yet, and rewrites one that exists only when the caller acts as that character
+  (`Capability::acts_as`). Anything else is refused as Denied before any write ("The verb rename
+  would rewrite bob's character, and only bob's own player may change it once it exists."), so
+  no verb rewrites, moves or hands a thing to a character that exists unless it runs for that
+  character's own player (`tests/refusal.rs`). It is Denied because it is about who is asking,
+  not the state of the world (travel decision 2). The rule lives in one function in the runner's
+  patch step, judged before the held guard and the shapes, and again on every retry; a create
+  that loses to another writer is read again and judged as the atom that now exists. The moves
+  need no such check: they only ever write the mover's own atoms, named from the caller's own
+  principal. It is code because no stored query sees who is asking, only a request carries a
+  write condition, and only an endpoint can refuse. Only the moves and the runner write a
+  character's atoms: no raw request does. A raw `sink` to another character's public name, to
+  what it carries, or to either file's name writes nothing, at the door and on the kernel under a
+  player's capability (`tests/door.rs`,
+  `a_raw_sink_at_the_door_cannot_write_another_characters_atoms`; `tests/refusal.rs`,
+  `a_raw_request_cannot_write_another_characters_atoms`).
 - **A missing holding atom reads as empty, and the game never leaves one missing** (resmud#57).
   After resmud#52, a room with no `content/{room}.ttl` or a character with no `carries/{c}.ttl`
   made `look` fail with NotFound, and a verb that created a room did not create its contents. Both
@@ -326,6 +362,7 @@ A verb that creates a character can say where it is: the placing triple
 | a verb nobody published (`dance`), checked before its author or its thing | **NotFound**: "There is no verb called dance." |
 | a verb whose signature fails, or that names no author or an unknown one | **Denied** |
 | a verb that writes what its author's grant and its caller's capability together do not cover | **Denied** |
+| a verb that would rewrite, move or hand a thing to a character that exists, run by anyone but that character's own player | **Denied**: "The verb rename would rewrite bob's character, and only bob's own player may change it once it exists." (or "…would change what bob carries, …") |
 | a verb that would write a sealed name | **Denied** |
 | a thing created without a text description | **InvalidArgument** from the shapes (the accessibility floor) |
 | a verb whose source is not a `(graph …)`, or that writes nothing | **InvalidArgument** |
@@ -412,13 +449,15 @@ transaction. So:
   Two verbs placing the same unheld thing at the same moment can both land, one in each place,
   because the runner's `held` check and its write are not one step.
   A store with transactions (`ikigai-store`, once it is on core 0.3) would make the move one write.
-- **Creating a holding atom is not compared.** The first move into a room or character with no
-  holding atom writes the file without `if-match`, since there is no version to name. `ikigai-fs`
-  refuses the write if the file appears while the write is in flight, and the move then reads it
-  again. But if another writer creates the file between this move's read and its write,
-  the write replaces it, and a thing that writer placed is lost. `ikigai-fs` 0.4.1 has no
-  create-only condition (an `if-none-match`), which would close that window. The game itself
-  creates a holding atom with every room and character, so only a realm missing one meets it.
+- **Creating a holding atom is not compared, by a move.** The verb runner now creates a
+  character's atom and what it carries create-only (`if-none-match=*`, which `ikigai-fs` 0.4.2
+  honors), so a verb never overwrites one another writer created meanwhile. A move's first write
+  into a room or character with no holding atom still writes the file without a condition, since
+  there is no version to name. `ikigai-fs` refuses the write if the file appears while the write
+  is in flight, and the move then reads it again. But if another writer creates the file between
+  this move's read and its write, the write replaces it, and a thing that writer placed is lost;
+  the same `if-none-match` would close that window for the moves too. The game itself creates a
+  holding atom with every room and character, so only a realm missing one meets it.
 
 ## Decided: option 1, a contents atom per room
 

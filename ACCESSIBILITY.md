@@ -50,7 +50,8 @@ emits, as `text/plain; charset=utf-8`:
   it, and says `You see no lamp here.` otherwise, as `look` does. The example's one greeting
   line says which words to start with.
 
-The words come from the realm's own files (`realm/first/`) and from the stored queries that phrase
+The words come from the realm's own files (`realm/first/`), its characters' (`character/` and
+`carries/`, beside `realm/`), and from the stored queries that phrase
 them (`assets/query/`), so changing what a room says is changing data, not code.
 
 Not this repository's: the terminal, editor or page a player shows any of this in.
@@ -110,6 +111,11 @@ What the build now holds, and how:
   another character carries is refused before anything is written, in a sentence that names the
   thing and the verb and never who holds it, since the player may not see the holder (`The lamp
   is already somewhere else, so the verb stash does not run.`; `tests/holding.rs`).
+- **A character is changed only by its own player, and told so.** A verb that would rewrite,
+  move or hand a thing to a character that exists is refused, unless it runs for that
+  character's own player, in a sentence that names the verb and the character and says who may
+  change it (`The verb rename would rewrite bob's character, and only bob's own player may change
+  it once it exists.`; `tests/refusal.rs`).
 - **A room and an inventory list their things in one order, every time.** The contents line and
   the inventory line each list their things by label, and two things with the same label by their
   names, so a screen-reader user hears the same room the same way on every look, whatever order
@@ -206,3 +212,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-11-21 | A room's exits are listed by bearing, then by name, the same way every time (resmud#60). |
 | 2026-12-03 | A player who loses a race for a thing never keeps it, and is never told the thing is in two places when it is not (bsletten/resmud#19). |
 | 2026-12-03 | A verb that would place a thing someone already holds is refused, naming the thing and never the holder: `The lamp is already somewhere else, so the verb stash does not run.` |
+| 2026-12-03 | A character's atoms live beside `realm/`, outside every realm, and a verb that would change a character that exists is refused unless it runs for that character's own player: `The verb rename would rewrite bob's character, and only bob's own player may change it once it exists.` |

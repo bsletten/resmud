@@ -36,7 +36,10 @@ and type `look`, `help`, `go east`, `take lamp` or `quit`. The door also takes t
 exposes, and prints only plain text.
 
 - **The realm is files.** `realm/first/` holds the sample realm: the realm atom, its shapes, two
-  rooms, a lamp, a character and an author, as Turtle. The tests copy it into a scratch directory.
+  rooms, a lamp and an author, as Turtle. A character belongs to no realm, so alice's atom and
+  what she carries live beside `realm/`, in `character/` and `carries/`; a verb may create a new
+  character there, and only a character's own player may change it once it exists. The tests
+  copy all three into a scratch directory.
 - **Almost everything is a name.** 22 of the realm's 29 names are rules over other names (stored
   queries, a text template, `urn:kernel:actions`, the plan's transreption). Code is `go`, `take`,
   `drop`, the verb runner, one query adapter and the two endpoints that serve the stored queries and

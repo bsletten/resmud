@@ -21,7 +21,23 @@
 //!    carried names the contents or carries atom, and a character placed in a room names the
 //!    character's own atom, where its place is said. One under `urn:resmud:realm:` or
 //!    `urn:resmud:author:` is SEALED, and the whole verb is `Denied`.
-//! 4. **The shapes**: each rewritten atom (the stored `patch` CONSTRUCT) is checked against
+//! 4. **Whose atom**: a character's atom and what it carries belong to that character, and
+//!    to no realm (they live beside `realm/`, travel decision 1). A player may write both
+//!    directories, so a verb can create a new character; but once one exists, only its own
+//!    player may change it. So each such atom is judged by `condition` from the version
+//!    its patch reads FIRST: one with no file yet is written create-only (`if-none-match=*`),
+//!    one that exists is rewritten only for a caller who acts as that character, and any
+//!    other is `Denied` before anything is written: "the verb rename would rewrite bob's
+//!    character, and only bob's own player may change it once it exists" (or "would change
+//!    what bob carries"). Who is asking is judged before the state the plan meets, and again
+//!    on every retry of step 5.
+//!
+//!    **Why this is code.** No stored query sees who is asking (a composition is answered
+//!    the same for every caller), only a request carries a write condition such as
+//!    `if-none-match`, and only an endpoint can refuse. The moves need no such check: they
+//!    only ever write the mover's own atoms, named from the caller's own principal (see
+//!    [`crate::edge`]); the runner is the one writer that can name anyone's.
+//! 5. **The shapes**: each rewritten atom (the stored `patch` CONSTRUCT) is checked against
 //!    the realm's shapes in a corridor holding only the candidate and the shapes (the stored
 //!    `validate` query). A violation is `InvalidArgument`, naming the thing and the rule.
 //!    Before that, an atom of where things are is refused as `Conflict` if the plan places a
@@ -33,13 +49,15 @@
 //!    are filtered here in code, as `sight::characters` filters them, because nothing
 //!    in a named request filters a text's lines. Step 5 checks again on every retry. A thing
 //!    the same plan creates is held nowhere yet, so creating and placing it still runs.
-//! 5. **The write**: every atom, under the clamp. A new atom also joins the world's list. A
+//! 6. **The write**: every atom, under the clamp. A new atom also joins the world's list. A
 //!    room or a character the verb creates gets its atom of where things are too (the room's
 //!    contents, what the character carries), written after it, so the clamp must cover both.
 //!    An atom that exists is written with `if-match`, the version its patch read, so a take,
-//!    a drop or another verb that wrote it meanwhile is not lost (resmud#62): on a Conflict
-//!    the atom is read, patched and checked against the shapes again, a few times, and then
-//!    the verb is refused as a Conflict. The atoms written before it stay written.
+//!    a drop or another verb that wrote it meanwhile is not lost (resmud#62); a character's
+//!    atom that does not exist yet is written create-only (step 4). On a Conflict (a lost
+//!    `if-match`, or a create another writer won) the atom is read, judged, patched and
+//!    checked against the shapes again, a few times, and then the verb is refused as a
+//!    Conflict. The atoms written before it stay written.
 //!
 //! Every refusal names things by the word a player sees (the verb's name, its author's, `the
 //! lamp`), never by IRI. A signature's own verdict (which hash, which key) is not shown to a
@@ -383,10 +401,59 @@ async fn held_elsewhere(
     }
 }
 
-/// Step 4 for one atom: the atom as the plan rewrites it, checked against the realm's
-/// `shapes`, and the version of its file it was read at (`None` when there is no file yet,
-/// so the write creates it). The version is read FIRST: a later version than the one the
-/// patch read fails the write's `if-match`, so the write is judged on what it rewrites.
+/// Step 4: the condition a write of `atom` carries, read at version `read` (`None` when
+/// there is no file yet), or the refusal for verb `verb`: the one place that decides who may
+/// write a character's atom or what it carries.
+///
+/// - An atom that exists is rewritten with `if-match` its version, so a write in between is
+///   not lost; for a character's atom or what it carries, only when the caller acts as that
+///   character (`Capability::acts_as`, which root does for everyone). Anyone else is `Denied`:
+///   once a character exists, only its own player may change it (travel decision 2: a
+///   refusal about who is asking is `Denied`).
+/// - A character's atom or what it carries that does not exist yet is created create-only,
+///   `if-none-match=*` (`ikigai-fs` 0.4.2), so a verb can create a new character but never
+///   overwrite one created meanwhile: that write is a `Conflict`, the atom is read again, and
+///   this rule judges the atom that now exists.
+/// - Any other atom with no file yet is written unconditionally, as before.
+///
+/// Code, because no stored query sees who is asking, only a request carries a write
+/// condition, and only an endpoint can refuse.
+fn condition(
+    inv: &Invocation<'_>,
+    verb: &str,
+    atom: &Atom,
+    read: &Option<String>,
+) -> Result<Option<(&'static str, String)>> {
+    let owned = matches!(atom.kind.as_str(), "character" | "carries");
+    match read {
+        None if owned => Ok(Some(("if-none-match", "*".to_string()))),
+        None => Ok(None),
+        Some(id) if !owned || inv.capability.acts_as(&crate::character_iri(&atom.key)) => {
+            Ok(Some(("if-match", id.clone())))
+        }
+        Some(_) => {
+            let key = &atom.key;
+            Err(Error::Denied(if atom.kind == "character" {
+                format!(
+                    "the verb {verb} would rewrite {key}'s character, \
+                     and only {key}'s own player may change it once it exists"
+                )
+            } else {
+                format!(
+                    "the verb {verb} would change what {key} carries, \
+                     and only {key}'s own player may change it once it exists"
+                )
+            }))
+        }
+    }
+}
+
+/// Steps 4 and 5 for one atom: the atom as the plan rewrites it, checked against the realm's
+/// `shapes`, the version of its file it was read at (`None` when there is no file yet, so the
+/// write creates it), and the condition the write carries ([`condition`]). The version is
+/// read FIRST: a later version than the one the patch read fails the write's `if-match`, so
+/// the write is judged on what it rewrites. Who may write it is judged next, before the state
+/// the plan meets (the held guard) and the shapes.
 async fn patched(
     inv: &Invocation<'_>,
     verb: &str,
@@ -394,8 +461,9 @@ async fn patched(
     plan: &str,
     target: &str,
     shapes: &[u8],
-) -> Result<(String, Option<String>)> {
+) -> Result<Patched> {
     let read = crate::edge::version(inv, &atom.file()).await?;
+    let condition = condition(inv, verb, atom, &read)?;
     let graph = if read.is_some() {
         format!("{plan} {}", atom.name)
     } else {
@@ -444,8 +512,12 @@ async fn patched(
             ),
         });
     }
-    Ok((candidate, read))
+    Ok((candidate, read, condition))
 }
+
+/// An atom as a plan rewrites it, the version it was read at, and the condition its write
+/// carries.
+type Patched = (String, Option<String>, Option<(&'static str, String)>);
 
 /// The runner, bound at `urn:resmud:verb:id:{verb}` in `realm`.
 pub fn runner(realm: Realm) -> AsyncFnEndpoint {
@@ -546,36 +618,40 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
                 }
             }
 
-            // 4. The shapes, against every rewritten atom, each as it is now.
+            // 4 and 5. Whose atom, then the shapes, against every rewritten atom, each as it
+            //    is now.
             let shapes = inv.source(&iri(&realm.shape_iri())).await?.bytes;
             let mut written = Vec::new();
             for atom in atoms {
-                let (candidate, read) = patched(inv, &verb, &atom, &plan, &target, &shapes).await?;
-                written.push((atom, candidate, read));
+                let patch = patched(inv, &verb, &atom, &plan, &target, &shapes).await?;
+                written.push((atom, patch));
             }
 
-            // 5. The write, under the clamp. Where things are is written last, so a thing a
+            // 6. The write, under the clamp. Where things are is written last, so a thing a
             //    verb creates and places exists before any room lists it: a failure between
             //    the writes leaves a thing nowhere, never a room listing a thing that is not.
             //    Every atom that exists is written with `if-match` the version it was patched
             //    from, so a take, a drop or another verb that wrote it meanwhile is not lost
             //    (resmud#62): the atom is read, patched and checked again, as the edges do.
-            written.sort_by_key(|(atom, _, _)| atom.holding().is_some());
+            written.sort_by_key(|(atom, _)| atom.holding().is_some());
             let mut created = Vec::new();
-            for (atom, mut candidate, mut read) in written {
+            for (atom, (mut candidate, mut read, mut condition)) in written {
                 let mut attempts = 1;
                 loop {
                     let mut write = Request::new(Verb::Sink, iri(&atom.file()))
                         .with_arg("content", ArgRef::Inline(candidate.clone().into_bytes()));
-                    if let Some(id) = &read {
-                        write = write.with_arg("if-match", ArgRef::Inline(id.clone().into_bytes()));
+                    if let Some((name, value)) = &condition {
+                        write = write.with_arg(*name, ArgRef::Inline(value.clone().into_bytes()));
                     }
                     let lost = match inv
                         .issue_attenuated(write, scopes.iter().map(String::as_str))
                         .await
                     {
                         Ok(_) => false,
-                        Err(Error::Conflict(_)) if read.is_some() => true,
+                        // A lost `if-match`, or a create another writer won (`ikigai-fs`
+                        // 0.4.2 answers both, and a create-only write to a file that is
+                        // there, as Conflict, having written nothing): read it again.
+                        Err(Error::Conflict(_)) => true,
                         // Creating the file, which another writer created first: `ikigai-fs`
                         // refuses to replace a file that appeared while the write was in
                         // flight, so patch the file that is there now.
@@ -598,7 +674,8 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
                         )));
                     }
                     attempts += 1;
-                    (candidate, read) = patched(inv, &verb, &atom, &plan, &target, &shapes).await?;
+                    (candidate, read, condition) =
+                        patched(inv, &verb, &atom, &plan, &target, &shapes).await?;
                 }
                 if read.is_none() {
                     created.push(atom.name.clone());

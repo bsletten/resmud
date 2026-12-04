@@ -418,3 +418,24 @@ fn a_verb_can_place_a_thing_where_it_already_is() {
         .file("carries/alice.ttl")
         .contains("urn:resmud:thing:id:lamp"));
 }
+
+#[test]
+fn a_character_a_verb_creates_is_written_outside_every_realm() {
+    // A character belongs to no realm (travel decision 1), so the atoms a verb creates for
+    // one are written beside `realm/`, never under the realm's own directory.
+    let w = World::new();
+    grant(&w, &["character", "carries"]);
+    w.publish(
+        "hire",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:character:id:bob") a rm:Character)
+  ((iri "urn:resmud:character:id:bob") rdfs:label "Bob")
+  ((iri "urn:resmud:character:id:bob") rm:description "A cook."))"#,
+    );
+    assert_eq!(w.play("sink urn:resmud:verb:id:hire").unwrap(), "You hire.");
+    assert!(w.base().join("character/bob.ttl").exists());
+    assert!(w.base().join("carries/bob.ttl").exists());
+    assert!(!w.root().join("character/bob.ttl").exists());
+    assert!(!w.root().join("carries/bob.ttl").exists());
+}
