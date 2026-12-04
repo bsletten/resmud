@@ -470,7 +470,9 @@ transaction. So:
   and refuses the move after four attempts, rather than writing over that process's change.
   Two verbs placing the same unheld thing at the same moment can both land, one in each place,
   because the runner's `held` check and its write are not one step; a verb racing a move has the
-  same window. This is an [open decision](#open-decision-one-claim-per-thing). Each judgment
+  same window. Two opposite moves of a thing already listed in two places have one too: a take
+  and a drop sent at once can each mend, and together leave the thing in no atom
+  (bsletten/resmud#24). Both are the same [open decision](#open-decision-one-claim-per-thing). Each judgment
   also trusts that an atom's composition, read after its version, is no older than that version;
   one older would pass the `if-match` with content built from before it. That is read from
   `ikigai-fs`'s docs and not reproduced.
@@ -494,6 +496,20 @@ the same moment each read the other's atom before the other writes it, both pass
 write, one placing the pebble in the kitchen and one in the garden. A review probe did this in
 30 rounds of 30. A verb racing a move has the same window, read from the code and not
 reproduced. EXIT-03 ("a thing can never be held twice") is partial until this is decided.
+
+**More evidence: a take and a drop at once (bsletten/resmud#24).** The moves have a window of
+their own once a thing is listed in two places, and it loses the thing rather than doubling it.
+After a take stops halfway, alice carries the lamp and the kitchen still lists it. If she then
+sends `take lamp` and `drop lamp` at the same moment, each move reads the lamp already where it
+is going, so each takes the path that mends a move that stopped halfway: it takes the lamp out
+of where it was, and where it was is where the other move means to leave it. Both answer
+success, and no atom lists the lamp. The phase 3 verification probe did this in 24 rounds of
+24 with the mend rule above and in 23 of 24 on main before it, so it is older than that rule;
+run one after the other, the two moves leave the lamp in the kitchen. Each write is current against its own file,
+so `if-match` cannot see it, for the same reason it cannot see two verbs. Under the claim
+proposed below, the two moves would rewrite one file, the lamp's claim, and one of them would
+lose that write before it took the lamp out of anything. It is logged as an issue rather than
+fixed on its own, since what closes it is this decision.
 
 **Why `if-match` on one file cannot close it.** `ikigai-fs` compares a Sink's `if-match` with the
 one file it writes, under a lock on that file's directory. The two placements write two

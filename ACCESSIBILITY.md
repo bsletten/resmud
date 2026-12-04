@@ -100,16 +100,18 @@ What the build now holds, and how:
   no terminal escape and no color) is withheld, with a sentence that says so, rather than
   printed. Tested in `tests/door.rs`: the six steps of the play, every refusal it reaches and a
   sweep of odd lines, each checked with `resmud::is_plain` and for control characters.
-- **A move never loses a thing silently.** A take or a drop writes where the thing goes before it
-  takes it out of where it was, so a failure between the two leaves the thing listed twice, never
-  nowhere, and the sentence says so and names the move that mends it (`tests/move.rs`,
-  `a_failure_between_the_two_writes_leaves_the_thing_in_both_places_and_says_so`). Two players
-  taking one thing at once end with exactly one holding it, and the other told why in plain words
-  (`two_players_taking_one_thing_at_once_leave_exactly_one_holding_it`); so do four
-  (`many_players_taking_one_thing_at_once_never_leave_a_loser_holding_it`). One player sending
-  the same take, or the same drop, twice at once ends with the thing in one place, and a refusal
-  says the move had nothing left to do (`You already carry the lamp.`;
-  `one_player_moving_one_thing_twice_at_once_never_loses_it`).
+- **A move that stops halfway never loses a thing silently.** A take or a drop writes where the
+  thing goes before it takes it out of where it was, so a failure between the two leaves the thing
+  listed twice, never nowhere, and the sentence says so and names the move that mends it
+  (`tests/move.rs`, `a_failure_between_the_two_writes_leaves_the_thing_in_both_places_and_says_so`).
+  Two players taking one thing at once end with exactly one holding it, and the other told why in
+  plain words (`two_players_taking_one_thing_at_once_leave_exactly_one_holding_it`); so do four
+  (`many_players_taking_one_thing_at_once_never_leave_a_loser_holding_it`). One player sending the
+  same take, or the same drop, twice at once ends with the thing in one place, in every round the
+  tests run, and a refusal says the move had nothing left to do (`You already carry the lamp.`;
+  `one_player_moving_one_thing_twice_at_once_never_loses_it`). What this does not yet cover: while a
+  thing is listed in two places, a take and a drop of it sent at the same moment can both say they
+  worked and leave it in no place at all, with no sentence saying so (bsletten/resmud#24).
 - **A verb does not place a thing someone holds.** A verb that would place a thing another room
   contains or another character carries is refused before anything is written, in a sentence
   that names the thing and the verb and never who holds it, since the player may not see the
@@ -226,3 +228,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-03 | A character's atoms live beside `realm/`, outside every realm, and a verb that would change a character that exists is refused unless it runs for that character's own player: `The verb rename would rewrite bob's character, and only bob's own player may change it once it exists.` |
 | 2026-12-04 | A verb cannot hand a thing to a character whose carries file was never written, unless the same verb creates that character: `The verb gift would change what bob carries, and only bob's own player may change it, or the verb that creates bob.` |
 | 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |
+| 2026-12-04 | The promise that a move never loses a thing now says exactly what holds: a move that stops halfway leaves the thing in two places, never none. A take and a drop of a thing already in two places, sent at once, can still lose it, said above (bsletten/resmud#24). |
