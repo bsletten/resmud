@@ -173,9 +173,9 @@ plays them against the kernel.
   shapes are enforced by a stored SPARQL query, not a SHACL engine, because `ikigai-shacl` is not on
   ikigai-core 0.3 yet. The query reads a SHACL Core fragment, and says which: `sh:targetClass`, a
   predicate `sh:path`, `sh:minCount`, `sh:maxCount` (including `sh:maxCount 0`), `sh:not` over one
-  `sh:class` on a node shape, and `sh:message`. One UNION branch per constraint, one plain line per
-  violation: the thing's label or key, then the shape's `sh:message` or a default, "needs at least
-  1 description", "can carry at most 1 label", "must have no damage" (for `sh:maxCount 0`), "can't
+  `sh:class` on a node shape, and an `sh:message` that is a string. One UNION branch per
+  constraint, one plain line per violation: the thing's label or key, then the shape's
+  `sh:message` or a default, "needs at least 1 description", "can carry at most 1 label", "must have no damage" (for `sh:maxCount 0`), "can't
   be a weapon". A thing is of the class an `sh:not` forbids when it is typed as that class or as a
   class that reaches it through `rdfs:subClassOf*` in the candidate's graphs (the atom and the
   shapes), and a shape applies to a thing typed as its `sh:targetClass` the same way, so a
@@ -189,8 +189,10 @@ plays them against the kernel.
   predicates the check reads but placed where it does not reach them: a count on a property shape
   with its own target, or on a shape with no path; an `sh:not` on a shape with no target; a
   path of `rms:contains` or `rm:carries`, which no candidate atom can answer, since a holder's
-  type and what it holds are in different atoms; and a count that is not a whole number of zero
-  or more. The runner runs both
+  type and what it holds are in different atoms; a count that is not a whole number of zero
+  or more; and an `sh:message` that is not a string, plain or with a language tag, which the check
+  cannot put in a sentence ("the realm's shapes use a message that is not words, which this check
+  can't read yet"). The runner runs both
   over each candidate atom in a confined corridor that holds only the candidate and the shapes, so
   the check can read nothing else, and joins their lines, because one stored query cannot run
   another. When `ikigai-shacl` moves to core 0.3, the runner calls it instead and the queries go.

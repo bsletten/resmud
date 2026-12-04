@@ -495,3 +495,35 @@ unreadable! {
         "the realm's shapes use a count below zero, which this check can't read yet.",
         "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:property [ sh:path rm:damage ; sh:maxCount -1 ] .";
 }
+
+// ---- a message the check can say ----------------------------------------------------------
+
+unreadable! {
+    a_shape_using_a_message_that_is_an_iri_refuses_every_write:
+        "the realm's shapes use a message that is not words, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:property [ sh:path rm:damage ; sh:maxCount 0 ; sh:message <urn:example:message> ] .";
+    a_shape_using_a_message_that_is_a_number_refuses_every_write:
+        "the realm's shapes use a message that is not words, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:property [ sh:path rm:damage ; sh:maxCount 0 ; sh:message 42 ] .";
+    a_shape_using_a_message_of_another_datatype_refuses_every_write:
+        "the realm's shapes use a message that is not words, which this check can't read yet.",
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:property [ sh:path rm:damage ; sh:maxCount 0 ; sh:message \"is a weapon\"^^<http://www.w3.org/2001/XMLSchema#anyURI> ] .";
+}
+
+#[test]
+fn a_message_with_a_language_tag_is_words_and_refuses_in_them() {
+    let w = World::with_shapes(
+        "<urn:resmud:realm:id:first:shape:unarmed> sh:targetClass rm:Item ; \
+         sh:property [ sh:path rm:damage ; sh:maxCount 0 ; \
+         sh:message \"is a weapon, and the first realm admits none\"@en ] .",
+    );
+    w.publish("forge", FORGE);
+    let refused = w.play("sink urn:resmud:verb:id:forge");
+    assert!(is(&refused, invalid), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The realm's rules refuse the verb forge: \
+         the blaster is a weapon, and the first realm admits none."
+    );
+    assert!(!w.root().join("thing/blaster.ttl").exists());
+}

@@ -6,14 +6,14 @@
 #
 # The check reads sh:targetClass, sh:property, an sh:path whose value is an IRI,
 # sh:minCount, sh:maxCount, sh:not on a node shape whose value carries one sh:class and no
-# other SHACL predicate, that sh:class, and sh:message; the annotations sh:name,
-# sh:description, sh:order, sh:group and sh:defaultValue never change a verdict. Every other
-# predicate in the SHACL namespace is named by its local name, and three uses by a phrase:
-# an sh:path that is not an IRI, "a path that is not one property"; an sh:not over anything
-# but one sh:class, "not over anything but a class"; an sh:not on a shape with an sh:path,
-# "not on a property's values". An sh:class anywhere but as the one constraint of an sh:not
-# is "class". Predicates outside the SHACL namespace (rdf:type, rdfs:subClassOf, a list's
-# rdf:first) are data, not constraints, and are never named.
+# other SHACL predicate, that sh:class, and an sh:message that is a string; the annotations
+# sh:name, sh:description, sh:order, sh:group and sh:defaultValue never change a verdict. Every
+# other predicate in the SHACL namespace is named by its local name, and three uses by a
+# phrase: an sh:path that is not an IRI, "a path that is not one property"; an sh:not over
+# anything but one sh:class, "not over anything but a class"; an sh:not on a shape with an
+# sh:path, "not on a property's values". An sh:class anywhere but as the one constraint of an
+# sh:not is "class". Predicates outside the SHACL namespace (rdf:type, rdfs:subClassOf, a
+# list's rdf:first) are data, not constraints, and are never named.
 #
 # A construct made only of predicates the check reads can still be one it does not reach,
 # and each is named too, because a constraint the check never applies passes every write
@@ -31,6 +31,9 @@
 #   candidate never carries both, and the moves do not run the shapes at all.
 # - "a count that is not a whole number", "a count below zero": an sh:minCount or
 #   sh:maxCount that is not an xsd:integer of zero or more, which the check cannot compare.
+# - "a message that is not words": an sh:message that is not a string, plain or with a
+#   language tag (an IRI, a number, a literal of any other datatype). The check says a
+#   message in a sentence, and it cannot make a sentence of one of these.
 #
 # SHACL Core ignores a constraint component it does not know, such as one from DASH; this
 # query names only predicates in the SHACL namespace, and declaring a component of one's own
@@ -121,6 +124,12 @@ SELECT DISTINCT ?line WHERE {
       FILTER(!isLiteral(?n) || DATATYPE(?n) != xsd:integer || ?n < 0)
       BIND(IF(isLiteral(?n) && DATATYPE(?n) = xsd:integer, "a count below zero",
               "a count that is not a whole number") AS ?name)
+    }
+    UNION
+    {
+      ?s sh:message ?m .
+      FILTER(!isLiteral(?m) || (DATATYPE(?m) != xsd:string && LANG(?m) = ""))
+      BIND("a message that is not words" AS ?name)
     }
   }
   BIND(CONCAT("the realm's shapes use ", ?name, ", which this check can't read yet") AS ?line)
