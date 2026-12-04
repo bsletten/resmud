@@ -101,6 +101,10 @@ fn sample(root: &Path, base: &Path) {
     }
 }
 
+/// The line of the sample's `realm/first/shape.ttl` that ends the realm's floor and begins
+/// its customs (what the first realm admits). [`World::with_shapes`] keeps what is above it.
+pub const CUSTOMS: &str = "# ---- customs: what this realm admits ----";
+
 /// A second TEST key, for a signer who is not alice.
 pub const MALLORY_SEED: [u8; 32] = [7; 32];
 
@@ -147,15 +151,37 @@ impl World {
         World::prepared(sample)
     }
 
-    /// The `first` realm, as [`World::new`] copies it, with `turtle` appended to its
-    /// `shape.ttl`: the realm's customs, and a test's own. The shapes are written before the
-    /// first request, because the realm reads its files through the kernel's cache, so a
-    /// change written behind its back is not seen.
+    /// The `first` realm, as [`World::new`] copies it, with a `shape.ttl` of the realm's floor
+    /// (the sample's shapes up to the [`CUSTOMS`] line) and then `turtle`, a test's own shapes.
+    ///
+    /// Why the floor and not the whole sample: a test that brings its own shapes tests them
+    /// alone, as it did before the first realm had customs of its own. The first realm admits
+    /// no weapon, so a test of a shape that refuses a weapon would otherwise read two lines,
+    /// its own and the realm's, and no longer test its own. [`World::new`] keeps the whole
+    /// sample, customs and all. The harness panics if the sample has no [`CUSTOMS`] line, so
+    /// it can never keep or drop the realm's customs without saying so.
+    ///
+    /// The shapes are written before the first request, because the realm reads its files
+    /// through the kernel's cache, so a change written behind its back is not seen.
     pub fn with_shapes(turtle: &str) -> World {
         World::prepared(|root, base| {
             sample(root, base);
             let path = root.join("shape.ttl");
-            let mut shapes = std::fs::read_to_string(&path).unwrap();
+            let sample = std::fs::read_to_string(&path).unwrap();
+            let at = sample
+                .lines()
+                .position(|line| line == CUSTOMS)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "realm/first/shape.ttl has no line \"{CUSTOMS}\", so the harness cannot \
+                         tell the realm's floor from its customs"
+                    )
+                });
+            let mut shapes: String = sample
+                .lines()
+                .take(at)
+                .flat_map(|line| [line, "\n"])
+                .collect();
             shapes.push('\n');
             shapes.push_str(turtle);
             std::fs::write(path, shapes).unwrap();

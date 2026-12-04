@@ -39,7 +39,7 @@ serves them as file mounts and a mount whose directory is missing serves nothing
 | character | `urn:resmud:character:id:{character}` | **atom** (`character/{character}.ttl`, beside `realm/`, outside every realm) | `rm:Character`, its label, `rm:description`, and where it is (`<room> rms:contains <character>`). It does **not** list what it carries. A verb may create one; once it exists, only that character's own player may change it |
 | carried things | `urn:resmud:character:id:{character}:carries` | **atom** (`carries/{character}.ttl`, beside `realm/`, outside every realm), read by code | what the character carries: one `<character> rm:carries <thing>` triple per thing. A file that is not there reads as an empty graph. Like the character's atom, only its own player may change it once it exists |
 | author | `urn:resmud:author:id:{author}`, `…:key` | **atom** (`author/{author}.ttl`, `author/{author}.pub.pem`) | the author's registered key (`rml:key`) and the grant their verbs run under (`rml:grant`, game tokens such as `urn:cap:resmud:write:thing`) |
-| world | `urn:resmud:world` | **atom** (`world.txt`, a list of names) | the realm's atoms, the contents and carries atoms included. The union is `urn:sparql:*`'s own: each listed graph is loaded and the default graph is their union. No question the game asks reads it any more; a verb that creates an atom adds it here |
+| world | `urn:resmud:world` | **atom** (`world.txt`, a list of names) | the realm's atoms, the contents and carries atoms included. The union is `urn:sparql:*`'s own: each listed graph is loaded and the default graph is their union. No question the game asks reads it any more; a verb that creates an atom adds it here. A realm's world list is now one of several (`urn:resmud:realm:id:{realm}:world`, `realm/{realm}/world.txt`); travel's design is [travel.md](https://github.com/bsletten/resmud/pull/18) |
 | place | `urn:resmud:character:id:{character}:place` | composition | the stored `place` query over the character's atom alone; answers the room's key |
 | carried graphs | `urn:resmud:character:id:{character}:carries:graph` | composition | the stored `carries-graph` query over the carries atom alone: that atom's name and the name of each thing it lists, one per line |
 | inventory | `urn:resmud:character:id:{character}:inventory` | composition | the stored `inventory` query over the carried graphs: the carries atom and the things in it, never the world; one sentence per thing, by label and then by name |
@@ -83,6 +83,9 @@ things are moved from views to code with resmud#57, so that a missing one reads 
   character's own name, so the edges read the actor from the capability.
 - **Realm corridor: not built as a corridor.** The one realm is the kernel's root space, mounted at
   `urn:resmud:`. A second realm would be a second scope over the same names.
+  A second and third realm are now hosted beside the first, in one kernel over the same names
+  (`resmud::kernel_of`), each realm's own resources under its own name; the travel design is
+  [travel.md](https://github.com/bsletten/resmud/pull/18).
 - **Sealed names.** The verb runner refuses (Denied) any plan that writes a name under
   `urn:resmud:realm:` (the realm atom and its shapes) or `urn:resmud:author:`, before anything is
   written, and no player's capability holds a file write on `realm.ttl`, `shape.ttl` or `author/`.

@@ -49,8 +49,14 @@ emits, as `text/plain; charset=utf-8`:
   corridor exposes: a reading of a thing, a room or another character answers only if you can see
   it, and says `You see no lamp here.` otherwise, as `look` does. The example's one greeting
   line says which words to start with.
+- **A realm's customs lines** (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`): what a
+  realm says of a thing that would enter it, one line per rule the thing breaks, each the shape's
+  own words after the thing's label (`the blaster is a weapon, and the first realm admits none`).
+  No line means the realm admits it. A door does not show these to a player yet; the crossing
+  that reads them is the next build.
 
-The words come from the realm's own files (`realm/first/`), its characters' (`character/` and
+The words come from the realms' own files (`realm/first/`, and `realm/forge/` and
+`realm/grove/` in a world of several realms), its characters' (`character/` and
 `carries/`, beside `realm/`), and from the stored queries that phrase
 them (`assets/query/`), so changing what a room says is changing data, not code.
 
@@ -141,6 +147,26 @@ What the build now holds, and how:
   of a lamp out of sight is refused with the sentence and the typed error `look lamp` gets, the
   same for a thing elsewhere as for a name that exists nowhere (`tests/sight.rs`,
   `a_raw_read_of_a_thing_elsewhere_answers_as_look_does`).
+- **Customs judge what a thing is, never who carries it.** A realm's customs read the thing's
+  closure in that realm: what the realm's entailment (RDFS over the thing's own atom and the
+  vocabularies) says the thing is, in core words. Never its raw atom, never another realm's word
+  for it, and never who holds it. So the first realm, which admits no weapon, refuses the forge's
+  blaster, which never says it is a weapon, and a club that only says it does damage, each in one
+  plain line (`tests/realm.rs`, `first_refuses_the_forges_blaster_and_the_forge_admits_it`,
+  `first_refuses_a_thing_that_only_says_it_does_damage`). A customs line is held to the same rule
+  as a refusal: plain words, checked with `resmud::is_plain`. A realm that cannot judge a thing
+  says so in words and never admits it (`The forge cannot judge the blaster: its way to reason
+  cannot be read.`).
+- **The first realm's own verbs cannot make a declared weapon.** Its customs are among its
+  shapes, so the verb runner refuses a verb that makes a thing that says it is a weapon, in the
+  same words (`The realm's rules refuse the verb forge: the sword is a weapon, and the first realm
+  admits none.`; `a_verb_cannot_make_a_declared_weapon_in_the_first_realm`). What this does not
+  cover is said under Known limitations.
+- **In a world of more than one realm, a verb a player wrote is refused in one sentence.** Running
+  it, publishing it and reading its source are each refused before anything is read or written:
+  `Verbs a player wrote do not run in a world of more than one realm yet, so the verb polish does
+  not run.` (`tests/realm.rs`, `a_verb_does_not_run_in_a_host_of_several_realms`), so no verb can
+  write into a realm it was not written for.
 - **No angle brackets in what a player reads.** The affordance list says what each action takes in
   words (`go a direction`, `a verb a player wrote, then a thing`), and the plain-text test checks
   every answer of the text face, the affordance list included, with `resmud::is_plain`.
@@ -199,6 +225,12 @@ What the build now holds, and how:
   and a thing not typed as a thing at all is refused rather than passed (`the ghost is not said to
   be an item, so the realm's rules cannot check it`). A forbidden class reads `can't be an
   artifact`, with the article its first letter takes.
+- **The verb runner does not reason.** It checks a verb's atom as written, with no entailment, so
+  in the first realm a verb can still make a club that only says it does damage
+  (`the_runner_does_not_reason_so_a_verb_still_makes_a_thing_that_only_says_damage`). The first
+  realm's customs, which read the club's closure, refuse that same club.
+- **A world of several realms is not yet played at a door.** It serves no affordance list
+  (`urn:resmud:affordance` means one realm's list), and no verb a player wrote runs there.
 - Live updates (a room's text changing as its contents change) will need a way to pause them (WCAG
   2.2.2). This build pushes nothing: text changes only when the player asks again.
 
@@ -240,3 +272,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-04 | A verb cannot hand a thing to a character whose carries file was never written, unless the same verb creates that character: `The verb gift would change what bob carries, and only bob's own player may change it, or the verb that creates bob.` |
 | 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |
 | 2026-12-04 | The promise that a move never loses a thing now says exactly what holds: a move that stops halfway leaves the thing in two places, never none. A take and a drop of a thing already in two places, sent at once, can still lose it, said above (bsletten/resmud#24). |
+| 2026-12-04 | Realms side by side: each realm's customs say what it refuses of a thing in plain lines, judged by the thing's closure (its entailment), never who carries it; the first realm admits no weapon, by entailment at customs and by declaration in its own verbs; in a world of several realms a verb a player wrote is refused in one sentence (`Verbs a player wrote do not run in a world of more than one realm yet, so the verb polish does not run.`). |

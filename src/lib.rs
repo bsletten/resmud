@@ -302,7 +302,9 @@ pub fn resource_map(realm: &Realm) -> Result<AliasTable, DeclarationError> {
 /// (`urn:file:shape.ttl`), and `urn:resmud:world` and `urn:resmud:affordance` are that
 /// realm's, as they always were. With several, each realm's resources are files in its own
 /// directory (`urn:file:realm/{realm}/shape.ttl`), and those two names, which mean one realm,
-/// are not served as any one realm's.
+/// are not served as any one realm's. Nor are a verb's own names (`…:source`, `…:signature`,
+/// `…:author`, `…:plan`): a verb a player wrote is not run, published or read in a world of
+/// several realms, and those names reach the runner's refusal instead.
 fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
     let one = match realms {
         [one] => Some(one),
@@ -359,6 +361,32 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
             "urn:resmud:query:id:entailment",
         ));
     }
+    // A verb as published: its source, its signature graph and its author's key, and its
+    // plan, the source compiled to a graph by ikigai-sexpr's transreptor. Only in a host of
+    // one realm: in a host of several, a verb a player wrote is not run, published or read,
+    // and these names reach the runner's refusal (`runner::several_realms`) instead.
+    if one.is_some() {
+        rules.extend([
+            TopologyRule::named_template(
+                "urn:resmud:verb:id:{verb}:source",
+                "urn:file:verb/{verb}.sexpr",
+            ),
+            TopologyRule::named_template(
+                "urn:resmud:verb:id:{verb}:signature",
+                "urn:file:verb/{verb}.sig.ttl",
+            ),
+            TopologyRule::named_template(
+                "urn:resmud:verb:id:{verb}:author",
+                "urn:file:verb/{verb}.author.txt",
+            ),
+            TopologyRule::named_template("urn:resmud:verb:id:{verb}:plan", "urn:rdf:from-sexpr")
+                .verb(Verb::Source)
+                .fixing(FixedArgument::reference_template(
+                    "content",
+                    template("urn:resmud:verb:id:{verb}:source"),
+                )),
+        ]);
+    }
     rules.extend([
         // The atoms.
         view("urn:resmud:room:id:{room}", "urn:file:room/{room}.ttl"),
@@ -378,26 +406,6 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
             "urn:resmud:author:id:{author}:key",
             "urn:file:author/{author}.pub.pem",
         ),
-        // A verb as published: its source, its signature graph and its author's key.
-        TopologyRule::named_template(
-            "urn:resmud:verb:id:{verb}:source",
-            "urn:file:verb/{verb}.sexpr",
-        ),
-        TopologyRule::named_template(
-            "urn:resmud:verb:id:{verb}:signature",
-            "urn:file:verb/{verb}.sig.ttl",
-        ),
-        TopologyRule::named_template(
-            "urn:resmud:verb:id:{verb}:author",
-            "urn:file:verb/{verb}.author.txt",
-        ),
-        // The plan: the source, compiled to a graph by ikigai-sexpr's transreptor.
-        TopologyRule::named_template("urn:resmud:verb:id:{verb}:plan", "urn:rdf:from-sexpr")
-            .verb(Verb::Source)
-            .fixing(FixedArgument::reference_template(
-                "content",
-                template("urn:resmud:verb:id:{verb}:source"),
-            )),
         // Questions about the world, each a stored query with one name bound.
         query_atom(
             "urn:resmud:character:id:{character}:place",
@@ -578,14 +586,18 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         .bind(Exact::new("urn:resmud:verb:name:take"), edge::take())
         .bind(Exact::new("urn:resmud:verb:name:drop"), edge::drop());
     // The verb runner checks a verb against one realm's shapes and writes into one realm's
-    // directories, so it runs only in a host of one realm. In a host of several, nothing
-    // answers it, so no verb can write into the wrong realm.
-    if one {
-        code = code.bind(
-            template("urn:resmud:verb:id:{verb}"),
-            runner::runner(first.clone()),
-        );
-    }
+    // directories, so it runs only in a host of one realm. In a host of several, a refusal
+    // answers in its place, and at every name of a verb's own (the resource map has none
+    // there), before anything is read or written, so no verb can write into the wrong realm
+    // (`runner::several_realms` says why).
+    code = code.bind(
+        template("urn:resmud:verb:id:{verb}"),
+        if one {
+            runner::runner(first.clone())
+        } else {
+            runner::several_realms()
+        },
+    );
     // Where things are: what each room contains, and what each character carries, each an
     // atom of its own, so a move rewrites only the two it touches. A file that is not there
     // reads as empty, on its own NotFound only (`holding`). Tried before the resource map,

@@ -161,11 +161,16 @@ fn refusals(customs: &str) -> Vec<String> {
 
 /// The customs of realm `realm` over thing `thing`, as `host` answers them.
 fn customs(host: &Host, realm: &str, thing: &str) -> String {
-    let answer = host
-        .play(&format!(
-            "source urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"
-        ))
-        .unwrap_or_else(|e| panic!("the {realm}'s customs over the {thing}: {e:?}"));
+    customs_by(|line| host.play(line), realm, thing)
+}
+
+/// The customs of realm `realm` over thing `thing`, as `play` answers them: a host's or a
+/// world's REPL line.
+fn customs_by(play: impl Fn(&str) -> Result<String>, realm: &str, thing: &str) -> String {
+    let answer = play(&format!(
+        "source urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"
+    ))
+    .unwrap_or_else(|e| panic!("the {realm}'s customs over the {thing}: {e:?}"));
     assert!(
         answer.contains(&format!(
             "<urn:resmud:thing:id:{thing}> <urn:resmud:term:name:customs> \
@@ -651,24 +656,266 @@ fn a_host_needs_one_base_and_each_realm_once() {
 
 // ---- nothing new is made in a host of several realms ------------------------------------
 
+/// The one sentence a verb a player wrote is refused with in a host of several realms, as a
+/// door shows it, for the verb `verb`.
+fn no_verbs_here(verb: &str) -> String {
+    format!(
+        "Verbs a player wrote do not run in a world of more than one realm yet, so the verb \
+         {verb} does not run."
+    )
+}
+
 #[test]
 fn nothing_new_is_made_in_a_host_of_several_realms() {
+    // Publishing a verb is writing its source, its signature and its author: each is refused
+    // before anything is written, as running one is.
     let host = Host::new(&["forge", "grove", "first"]);
-    let refused = host.play("sink urn:resmud:verb:id:polish:source (graph)");
-    assert!(
-        matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
-        "{refused:?}"
-    );
-    assert_eq!(
-        said(&refused),
-        "Nothing decides which realm something new belongs to in a world of more than one realm yet, so it is not made."
-    );
+    for part in ["source", "signature", "author"] {
+        let refused = host.play(&format!("sink urn:resmud:verb:id:polish:{part} (graph)"));
+        assert!(
+            matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+            "{part}: {refused:?}"
+        );
+        assert_eq!(said(&refused), no_verbs_here("polish"), "{part}");
+    }
     for realm in ["forge", "grove", "first"] {
         assert!(
             !host.path(&format!("realm/{realm}/verb")).exists(),
             "{realm}"
         );
     }
+}
+
+// ---- verbs a player wrote, in a host of several realms ----------------------------------
+
+#[test]
+fn a_verb_does_not_run_in_a_host_of_several_realms() {
+    // The same verb, published and signed in a world of the first realm alone, runs there.
+    let w = World::new();
+    w.publish("polish", POLISH);
+    assert_eq!(
+        w.play("sink urn:resmud:verb:id:polish lamp").unwrap(),
+        "You polish the lamp."
+    );
+    // Its files, and its author's key, in the first realm of a host of three.
+    let verbs = w.path("verb");
+    let key = w.file("author/alice.pub.pem");
+    let host = Host::prepared(&["forge", "grove", "first"], |base| {
+        let first = base.join("realm/first");
+        std::fs::create_dir_all(first.join("verb")).unwrap();
+        for entry in std::fs::read_dir(&verbs).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), first.join("verb").join(entry.file_name())).unwrap();
+        }
+        std::fs::write(first.join("author/alice.pub.pem"), &key).unwrap();
+    })
+    .unwrap();
+    let lamp = host.file("realm/first/thing/lamp.ttl");
+    let files = |host: &Host| {
+        let mut files: Vec<(String, String)> = std::fs::read_dir(host.path("realm/first/verb"))
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    std::fs::read_to_string(entry.path()).unwrap(),
+                )
+            })
+            .collect();
+        files.sort();
+        files
+    };
+    let published = files(&host);
+    assert_eq!(published.len(), 3, "{published:?}");
+
+    // Through a door, the verb is refused before anything is read: not "there is no verb
+    // called polish" (its source is there), and not a word about its signature.
+    let door = resmud::door::Door::with(
+        std::sync::Arc::clone(&host.kernel),
+        host.alice(),
+        resmud::corridor("alice"),
+    );
+    let sentence = no_verbs_here("polish");
+    match door.eval("sink urn:resmud:verb:id:polish lamp") {
+        resmud::door::Turn::Refused { said, error } => {
+            assert_eq!(said, sentence);
+            assert!(
+                matches!(error, Some(resmud::ikigai_core::Error::Conflict(_))),
+                "{error:?}"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    // The same sentence for a run with no thing, and for a verb nobody published.
+    for (line, verb) in [
+        ("sink urn:resmud:verb:id:polish", "polish"),
+        ("sink urn:resmud:verb:id:dance lamp", "dance"),
+    ] {
+        let refused = host.play(line);
+        assert!(
+            matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+            "{line}: {refused:?}"
+        );
+        assert_eq!(said(&refused), no_verbs_here(verb), "{line}");
+    }
+    // Nothing about a verb a player wrote is served: its source is not read either.
+    for part in ["source", "signature", "author", "plan"] {
+        let refused = host.play(&format!("source urn:resmud:verb:id:polish:{part}"));
+        assert_eq!(said(&refused), sentence, "{part}");
+    }
+    // Nothing was written.
+    assert_eq!(host.file("realm/first/thing/lamp.ttl"), lamp);
+    assert_eq!(files(&host), published);
+    // A name that is not a verb's is told so, as the runner tells it.
+    let refused = host.play("sink urn:resmud:verb:id:Polish lamp");
+    assert!(
+        matches!(
+            refused,
+            Err(resmud::ikigai_core::Error::InvalidArgument { .. })
+        ),
+        "{refused:?}"
+    );
+}
+
+// ---- the first realm admits no weapons --------------------------------------------------
+
+/// `forge`: make a sword typed as each class in `classes` (tests/customs.rs's `sword`).
+fn sword(classes: &[&str]) -> String {
+    let classes: String = classes
+        .iter()
+        .map(|c| format!("\n  ((iri \"urn:resmud:thing:id:sword\") a rm:{c})"))
+        .collect();
+    format!(
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#")){classes}
+  ((iri "urn:resmud:thing:id:sword") rdfs:label "sword")
+  ((iri "urn:resmud:thing:id:sword") rm:description "A sword, notched along its edge."))"#
+    )
+}
+
+#[test]
+fn first_refuses_a_thing_that_only_says_it_does_damage() {
+    // The club never says it is a weapon. It says it does damage, and core says damage is
+    // said only of a weapon (rdfs2), so the first realm's customs refuse it by its closure.
+    let w = World::new();
+    std::fs::write(
+        w.path("thing/club.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n\
+         <urn:resmud:thing:id:club> a rm:Item ; rdfs:label \"club\" ; \
+         rm:description \"A knotted club.\" ; rm:damage 2 .\n",
+    )
+    .unwrap();
+    assert_eq!(
+        refusals(&customs_by(|line| w.play(line), "first", "club")),
+        ["the club is a weapon, and the first realm admits none"]
+    );
+    // Every thing of the sample is admitted.
+    for entry in std::fs::read_dir(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("realm/first/thing"),
+    )
+    .unwrap()
+    {
+        let name = entry.unwrap().file_name().to_string_lossy().into_owned();
+        let thing = name.strip_suffix(".ttl").unwrap();
+        assert!(
+            refusals(&customs_by(|line| w.play(line), "first", thing)).is_empty(),
+            "{thing}"
+        );
+    }
+}
+
+#[test]
+fn first_refuses_the_forges_blaster_and_the_forge_admits_it() {
+    let host = Host::new(&["forge", "first"]);
+    assert_eq!(
+        refusals(&customs(&host, "first", "blaster")),
+        ["the blaster is a weapon, and the first realm admits none"]
+    );
+    assert!(refusals(&customs(&host, "forge", "blaster")).is_empty());
+    assert!(refusals(&customs(&host, "first", "lamp")).is_empty());
+}
+
+#[test]
+fn the_sample_realms_shapes_use_only_what_the_check_reads_in_every_realm() {
+    // The lamp breaks no realm's rules, so a line here could only be one the check cannot
+    // read: there is none, in the forge's, the grove's or the first realm's shapes.
+    let host = Host::new(&["forge", "grove", "first"]);
+    for realm in ["forge", "grove", "first"] {
+        assert!(
+            refusals(&customs(&host, realm, "lamp")).is_empty(),
+            "{realm}"
+        );
+    }
+}
+
+#[test]
+fn a_verb_cannot_make_a_declared_weapon_in_the_first_realm() {
+    // I7: the runner checks a verb's atom against the realm's shapes as written, and the
+    // first realm's customs are among them, so a sword that says it is a weapon is refused.
+    let w = World::new();
+    w.publish("forge", &sword(&["Item", "Weapon"]));
+    let world = w.file("world.txt");
+    match w.door().eval("sink urn:resmud:verb:id:forge") {
+        resmud::door::Turn::Refused { said, error } => {
+            assert_eq!(
+                said,
+                "The realm's rules refuse the verb forge: the sword is a weapon, and the first realm admits none."
+            );
+            assert!(
+                matches!(
+                    error,
+                    Some(resmud::ikigai_core::Error::InvalidArgument { .. })
+                ),
+                "{error:?}"
+            );
+        }
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+    assert!(!w.path("thing/sword.ttl").exists());
+    assert_eq!(w.file("world.txt"), world);
+}
+
+#[test]
+fn the_runner_does_not_reason_so_a_verb_still_makes_a_thing_that_only_says_damage() {
+    // The gap Q3 leaves for Brian, pinned so it is seen: the runner reads a verb's atom as
+    // written, with no entailment, so a club that only says it does damage passes it in the
+    // first realm. Its customs, which read the club's closure, refuse the same club.
+    let w = World::new();
+    w.publish(
+        "forge",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:thing:id:club") a rm:Item)
+  ((iri "urn:resmud:thing:id:club") rdfs:label "club")
+  ((iri "urn:resmud:thing:id:club") rm:description "A knotted club.")
+  ((iri "urn:resmud:thing:id:club") rm:damage 2))"#,
+    );
+    assert_eq!(
+        w.play("sink urn:resmud:verb:id:forge").unwrap(),
+        "You forge."
+    );
+    assert!(w.path("thing/club.ttl").exists());
+    assert_eq!(
+        refusals(&customs_by(|line| w.play(line), "first", "club")),
+        ["the club is a weapon, and the first realm admits none"]
+    );
+}
+
+#[test]
+fn a_test_of_its_own_shapes_leaves_the_first_realms_customs_out() {
+    // Q2: `World::with_shapes` keeps the realm's floor and a test's own shapes, so the Phase 3
+    // customs tests test their own shapes alone; `World::new` keeps the whole sample.
+    let own = World::with_shapes("");
+    let shapes = own.file("shape.ttl");
+    assert!(
+        shapes.contains("<urn:resmud:realm:id:first:shape:item>"),
+        "{shapes}"
+    );
+    assert!(!shapes.contains("shape:peace"), "{shapes}");
+    assert!(World::new()
+        .file("shape.ttl")
+        .contains("<urn:resmud:realm:id:first:shape:peace>"));
 }
 
 #[test]

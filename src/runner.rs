@@ -539,6 +539,62 @@ async fn patched(
 /// carries.
 type Patched = (String, Option<String>, Option<(&'static str, String)>);
 
+/// The refusal for a name that is not a verb's key.
+fn not_a_verb(verb: &str) -> Error {
+    Error::InvalidArgument {
+        name: "verb".into(),
+        detail: format!(
+            "\"{verb}\" is not the name of a verb: say it the way its author published it, \
+             such as polish"
+        ),
+    }
+}
+
+/// What a host of several realms binds at `urn:resmud:verb:id:{verb}` in the runner's place,
+/// and at every name of a verb's own (`…:source`, `…:signature`, `…:author`, `…:plan`): a
+/// refusal, as `Conflict`, before anything is read or written. "Verbs a player wrote do not
+/// run in a world of more than one realm yet, so the verb polish does not run."
+///
+/// **Why.** travel.md puts verbs that cross realms out of scope, and nothing decides which
+/// realm's shapes, world list and directories a verb run in a world of several uses: the
+/// runner checks a plan against one realm's shapes and writes into one realm's files. So the
+/// host fails closed. A verb is not run, published or read there, and so it can never write
+/// into a realm it was not written for. A name that is not a verb's key is refused as the
+/// runner refuses it.
+///
+/// **Why this is code.** It is the runner's place in a host of several realms, and an
+/// endpoint is the only thing that answers a name with a refusal.
+pub fn several_realms() -> AsyncFnEndpoint {
+    AsyncFnEndpoint::new("resmud-verb-several-realms", |inv| {
+        Box::pin(async move {
+            // The name is the verb's own, or one of its parts (`polish:source`): the key is
+            // what comes before the first colon.
+            let name = inv.bindings.get("verb").unwrap_or_default();
+            let verb = name.split(':').next().unwrap_or_default();
+            if !is_key(verb) {
+                return Err(not_a_verb(verb));
+            }
+            Err(Error::Conflict(format!(
+                "verbs a player wrote do not run in a world of more than one realm yet, so the \
+                 verb {verb} does not run"
+            )))
+        })
+    })
+    .with_description(
+        Description::new("resmud-verb-several-realms")
+            .title("No verb a player wrote, in a world of several realms")
+            .summary(
+                "Refuses to run, publish or read a verb a player wrote in a world of more than \
+                 one realm, before anything is read or written.",
+            )
+            .verb(Verb::Source)
+            .verb(Verb::Exists)
+            .verb(Verb::Sink)
+            .verb(Verb::Meta)
+            .fails(FailureClass::Permanent),
+    )
+}
+
 /// The runner, bound at `urn:resmud:verb:id:{verb}` in `realm`.
 pub fn runner(realm: Realm) -> AsyncFnEndpoint {
     let realm = Arc::new(realm);
@@ -547,13 +603,7 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
         Box::pin(async move {
             let verb = inv.bindings.get("verb").unwrap_or_default().to_string();
             if !is_key(&verb) {
-                return Err(Error::InvalidArgument {
-                    name: "verb".into(),
-                    detail: format!(
-                        "\"{verb}\" is not the name of a verb: say it the way its author \
-                         published it, such as polish"
-                    ),
-                });
+                return Err(not_a_verb(&verb));
             }
             // 0. The verb: one nobody published is refused as such, before its author or the
             //    thing it would run on is read, so a typo is told there is no such verb.
