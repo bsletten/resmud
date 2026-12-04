@@ -637,18 +637,28 @@ fn two_crossings_at_once(things: &[&str], lines: [(&str, &str, &str); 2]) {
     for round in 0..8u64 {
         let h = Host::traveling("glade", things, |_| {});
         let alice = h.alice();
-        // Each destination's customs over what she carries, read once first and kept, so
-        // neither crossing wins only because the other judged its things cold. With the
-        // blaster, west also says what stays behind, and without these two (the warm read
-        // and the second line's wait) it lost every round, so the west answer this race pins
-        // was never reached.
+        // Each destination's customs over her and over what she carries, and each thing's
+        // face in the grove, read once first and kept, so neither crossing wins only because
+        // the other judged cold. With the blaster, west also says what stays behind, by its
+        // face in the grove, and without these two (the warm reads and the second line's wait)
+        // it lost every round, so the west answer this race pins was never reached.
         for realm in ["first", "forge"] {
+            h.play(&format!(
+                "source urn:resmud:realm:id:{realm}:customs:character:id:alice"
+            ))
+            .unwrap();
             for thing in things {
                 h.play(&format!(
                     "source urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"
                 ))
                 .unwrap();
             }
+        }
+        for thing in things {
+            h.play(&format!(
+                "source urn:resmud:realm:id:grove:face:thing:id:{thing}"
+            ))
+            .unwrap();
         }
         let before = h.snapshot();
         let barrier = Arc::new(Barrier::new(lines.len()));
