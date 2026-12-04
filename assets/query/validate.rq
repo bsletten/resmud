@@ -1,22 +1,120 @@
 # The realm's shapes, checked against one candidate atom: one line per violation, which a
-# player reads: the thing's name (its rdfs:label, or its key), then the shape's sh:message,
-# so the line names no IRI ("the pebble has no description, ..."). This answers the SHACL
-# Core fragment the realm's shapes use (sh:targetClass, a predicate sh:path, sh:minCount,
-# sh:message); a shape using anything else is not checked by it.
+# player reads: the thing's name (its rdfs:label, or its key), then what is wrong, so the
+# line names no IRI ("the pebble has no description, ..."). One UNION branch per
+# constraint, each saying what is wrong in the shape's own sh:message or, without one, a
+# plain default:
+#
+# - sh:minCount: "needs at least {min} {path}".
+# - sh:maxCount: "can carry at most {max} {path}", and for sh:maxCount 0 "must have no
+#   {path}".
+# - sh:not [ sh:class C ] on a node shape: "can't be a {class}". A thing is a C when it is
+#   typed as C or as a class that reaches C through rdfs:subClassOf*, read over the default
+#   graph, which ikigai-sparql makes the union of the graphs listed (the candidate and the
+#   shapes) and its own vocabulary, whose classes are not the realm's.
+#
+# - a thing, character or room (urn:resmud:{thing,character,room}:id:{key}) whose own
+#   triples do not type it as an rm:Item, rm:Character or rms:Room, directly or through
+#   rdfs:subClassOf*: "is not said to be an item, so the realm's rules cannot check it".
+#   No shape would target it, so it would pass every rule; it is refused instead.
+#
+# {path} and {class} are local names, the class's in lower case, after "a" or "an" by its
+# first letter. A shape applies to a thing typed as its sh:targetClass, or as a class that
+# reaches it through rdfs:subClassOf*, in the candidate itself, read as the sh:not branch
+# reads its class: over the default graph, so a subclass the shapes declare counts, as it
+# does in SHACL. This reads sh:targetClass,
+# sh:property, an IRI sh:path, sh:minCount, sh:maxCount, sh:not over one sh:class and
+# sh:message. A shape that uses anything else refuses every write: the stored `unsupported`
+# query names it, and the runner joins its lines to these.
+#
+# Every violation has a line. A message the check cannot say (one that is not a string,
+# which `unsupported` also names) cannot be put in a sentence, so its line is "the {name}
+# breaks one of the realm's rules" instead: a solution with no line would be dropped, and
+# the write would pass.
 PREFIX sh:   <http://www.w3.org/ns/shacl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?line WHERE {
-  GRAPH <urn:resmud:candidate:shape> {
-    ?shape sh:targetClass ?class ; sh:property ?property .
-    ?property sh:path ?path ; sh:minCount ?min .
-    OPTIONAL { ?property sh:message ?message }
-  }
-  GRAPH <urn:resmud:candidate:data> { ?focus a ?class }
-  OPTIONAL {
-    SELECT ?focus ?path (COUNT(?value) AS ?count) WHERE {
-      GRAPH <urn:resmud:candidate:data> { ?focus ?path ?value }
+SELECT DISTINCT ?line WHERE {
+  {
+    GRAPH <urn:resmud:candidate:shape> {
+      ?shape sh:targetClass ?class ; sh:property ?property .
+      ?property sh:path ?path ; sh:minCount ?min .
+      OPTIONAL { ?property sh:message ?message }
     }
-    GROUP BY ?focus ?path
+    FILTER(isIRI(?path))
+    GRAPH <urn:resmud:candidate:data> { ?focus a ?type }
+    ?type rdfs:subClassOf* ?class .
+    OPTIONAL {
+      SELECT ?focus ?path (COUNT(?value) AS ?count) WHERE {
+        GRAPH <urn:resmud:candidate:data> { ?focus ?path ?value }
+      }
+      GROUP BY ?focus ?path
+    }
+    FILTER(COALESCE(?count, 0) < ?min)
+    BIND(COALESCE(?message, CONCAT("needs at least ", STR(?min), " ",
+                                   REPLACE(STR(?path), "^.*[#/:]", ""))) AS ?says)
+  }
+  UNION
+  {
+    GRAPH <urn:resmud:candidate:shape> {
+      ?shape sh:targetClass ?class ; sh:property ?property .
+      ?property sh:path ?path ; sh:maxCount ?max .
+      OPTIONAL { ?property sh:message ?message }
+    }
+    FILTER(isIRI(?path))
+    GRAPH <urn:resmud:candidate:data> { ?focus a ?type }
+    ?type rdfs:subClassOf* ?class .
+    {
+      SELECT ?focus ?path (COUNT(?value) AS ?count) WHERE {
+        GRAPH <urn:resmud:candidate:data> { ?focus ?path ?value }
+      }
+      GROUP BY ?focus ?path
+    }
+    FILTER(?count > ?max)
+    BIND(REPLACE(STR(?path), "^.*[#/:]", "") AS ?local)
+    BIND(COALESCE(?message,
+                  IF(?max = 0, CONCAT("must have no ", ?local),
+                     CONCAT("can carry at most ", STR(?max), " ", ?local))) AS ?says)
+  }
+  UNION
+  {
+    GRAPH <urn:resmud:candidate:shape> {
+      ?shape sh:targetClass ?class ; sh:not ?neg .
+      ?neg sh:class ?forbidden .
+      OPTIONAL { ?shape sh:message ?message }
+    }
+    GRAPH <urn:resmud:candidate:data> { ?focus a ?type }
+    ?type rdfs:subClassOf* ?class .
+    FILTER EXISTS { ?focus a/rdfs:subClassOf* ?forbidden }
+    BIND(LCASE(REPLACE(STR(?forbidden), "^.*[#/:]", "")) AS ?kind)
+    BIND(COALESCE(?message,
+                  CONCAT(IF(REGEX(?kind, "^[aeiou]"), "can't be an ", "can't be a "), ?kind))
+         AS ?says)
+  }
+  UNION
+  {
+    # A thing, character or room whose own triples do not say it is one (WR-05): no shape
+    # targets it, so it would pass every rule, the description floor included. It is
+    # refused rather than passed. A triple that only places something (a room containing a
+    # thing or a character, a character carrying a thing) says nothing about its subject's
+    # kind, so a subject with only those is not asked.
+    GRAPH <urn:resmud:candidate:data> {
+      ?focus ?p ?o .
+      FILTER(?p NOT IN (<https://iriref.org/resmud/space#contains>,
+                        <https://iriref.org/resmud/core#carries>))
+    }
+    BIND(IF(REGEX(STR(?focus), "^urn:resmud:thing:id:[a-z0-9][a-z0-9-]*$"),
+            <https://iriref.org/resmud/core#Item>,
+            IF(REGEX(STR(?focus), "^urn:resmud:character:id:[a-z0-9][a-z0-9-]*$"),
+               <https://iriref.org/resmud/core#Character>,
+               IF(REGEX(STR(?focus), "^urn:resmud:room:id:[a-z0-9][a-z0-9-]*$"),
+                  <https://iriref.org/resmud/space#Room>, ?unbound))) AS ?kindClass)
+    FILTER(BOUND(?kindClass))
+    FILTER NOT EXISTS {
+      GRAPH <urn:resmud:candidate:data> { ?focus a ?own }
+      ?own rdfs:subClassOf* ?kindClass .
+    }
+    BIND(LCASE(REPLACE(STR(?kindClass), "^.*[#/:]", "")) AS ?kindName)
+    BIND(CONCAT("is not said to be ", IF(REGEX(?kindName, "^[aeiou]"), "an ", "a "),
+                ?kindName, ", so the realm's rules cannot check it") AS ?says)
   }
   OPTIONAL {
     SELECT ?focus (MIN(STR(?label)) AS ?name) WHERE {
@@ -24,9 +122,8 @@ SELECT ?line WHERE {
     }
     GROUP BY ?focus
   }
-  FILTER(COALESCE(?count, 0) < ?min)
-  BIND(CONCAT("the ", COALESCE(?name, STRAFTER(STR(?focus), ":id:")), " ",
-       COALESCE(?message, CONCAT("needs at least ", STR(?min), " ",
-                                 REPLACE(STR(?path), "^.*[#/:]", "")))) AS ?line)
+  BIND(COALESCE(?name, STRAFTER(STR(?focus), ":id:")) AS ?who)
+  BIND(COALESCE(CONCAT("the ", ?who, " ", ?says),
+                CONCAT("the ", ?who, " breaks one of the realm's rules")) AS ?line)
 }
 ORDER BY ?line
