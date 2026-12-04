@@ -3,6 +3,10 @@
 # and the actions its manifold allows. Sealed: no verb may write it. Each action's label is a line of the affordance list a player
 # reads: plain words, with no angle brackets (a screen reader may read them as "less than"
 # and "greater than").
+#
+# rml:accepts names each portal the realm accepts. Accepting a portal is legislation, on both
+# sides: a portal opens a way between two realms only when both realm atoms name it, and only
+# the operator writes a realm atom.
 @prefix rm:   <https://iriref.org/resmud/core#> .
 @prefix rml:  <urn:resmud:term:name:> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
@@ -11,6 +15,7 @@
     rdfs:label "The first realm" ;
     rml:shapes <urn:resmud:realm:id:first:shape> ;
     rml:entailment <urn:resmud:realm:id:first:entailment> ;
+    rml:accepts <urn:resmud:portal:id:grove-garden> ;
     rml:allows <urn:resmud:realm:id:first:action:go> ,
                <urn:resmud:realm:id:first:action:take> ,
                <urn:resmud:realm:id:first:action:drop> ,

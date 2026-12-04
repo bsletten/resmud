@@ -1,3 +1,6 @@
+# The garden's east exit leads out of the first realm, into the grove's glade, by the portal
+# grove-garden (portal/grove-garden.ttl), which both realms accept. In a host of the first
+# realm alone it leads nowhere that host holds, and go refuses it in plain words.
 @prefix rm:   <https://iriref.org/resmud/core#> .
 @prefix rms:  <https://iriref.org/resmud/space#> .
 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
@@ -5,8 +8,13 @@
 <urn:resmud:room:id:garden> a rms:Room ;
     rdfs:label "garden" ;
     rm:description "A small walled garden. Mint grows between the stones." ;
-    rms:exit <urn:resmud:room:id:garden:exit:bearing:west> .
+    rms:exit <urn:resmud:room:id:garden:exit:bearing:west> ,
+             <urn:resmud:room:id:garden:exit:bearing:east> .
 
 <urn:resmud:room:id:garden:exit:bearing:west> a rms:Exit ;
     rms:bearing rms:west ;
     rms:leadsTo <urn:resmud:room:id:kitchen> .
+
+<urn:resmud:room:id:garden:exit:bearing:east> a rms:Exit ;
+    rms:bearing rms:east ;
+    rms:leadsTo <urn:resmud:room:id:glade> .

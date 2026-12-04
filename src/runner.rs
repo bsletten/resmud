@@ -19,8 +19,9 @@
 //!    golden-threaded from the source. Its subjects name the atoms it rewrites (the stored
 //!    `subject` query), except a triple that places something: a thing placed in a room or
 //!    carried names the contents or carries atom, and a character placed in a room names the
-//!    character's own atom, where its place is said. One under `urn:resmud:realm:` or
-//!    `urn:resmud:author:` is SEALED, and the whole verb is `Denied`.
+//!    character's own atom, where its place is said. One under `urn:resmud:realm:`,
+//!    `urn:resmud:author:` or `urn:resmud:portal:` (a way between two realms, which only the
+//!    operator writes) is SEALED, and the whole verb is `Denied`.
 //! 4. **Whose atom**: a character's atom and what it carries belong to that character, and
 //!    to no realm (they live beside `realm/`, travel decision 1). A player may write both
 //!    directories, so a verb can create a new character; but once one exists, only its own
@@ -152,6 +153,15 @@ impl Atom {
 /// The atom `subject` names, or the refusal for verb `verb` writing it: `Denied` for a
 /// sealed name, `InvalidArgument` for a name that is not an atom of the realm.
 fn atom_of(verb: &str, subject: &str) -> Result<Atom> {
+    // A portal, a way between two realms, is the operator's alone to write (D-04): opening a
+    // border is legislation on both sides, and decisions 4 to 7 of the travel design (who
+    // writes a portal, and how) stay open.
+    if subject.starts_with("urn:resmud:portal:") {
+        return Err(Error::Denied(format!(
+            "the verb {verb} would change a way between realms, and no verb may change one: \
+             that is legislation, not play"
+        )));
+    }
     let sealed = if subject.starts_with("urn:resmud:author:") {
         Some("who the realm's authors are")
     } else if subject.starts_with("urn:resmud:realm:") && subject.contains(":shape") {
@@ -813,6 +823,26 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_portal_is_sealed() {
+        for portal in [
+            "urn:resmud:portal:id:forge-grove",
+            "urn:resmud:portal:id:grove-garden",
+        ] {
+            match atom_of("annex", portal) {
+                Err(Error::Denied(said)) => {
+                    assert!(crate::is_plain(&said), "{said}");
+                    assert_eq!(
+                        said,
+                        "the verb annex would change a way between realms, and no verb may change one: that is legislation, not play"
+                    );
+                }
+                Err(other) => panic!("{portal}: {other:?}"),
+                Ok(_) => panic!("{portal}: not sealed"),
+            }
+        }
+    }
 
     #[test]
     fn a_sealed_name_is_denied() {

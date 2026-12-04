@@ -344,6 +344,23 @@ async fn holds(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<bool> 
     Ok(!lines.is_empty())
 }
 
+/// Whether `e` is a read that met a file being replaced while it read it, which `ikigai-fs`
+/// (0.4.2) answers in two ways, each saying to read again: `Conflict` ("… changed while read;
+/// read it again") when a body's file changed between its open and its end, and `Endpoint`
+/// ("… changed on disk while the request was being served; retry") when the file was swapped
+/// between its walk and its open. Matched by those words, since neither has a class of its
+/// own; a refusal of ResMUD's own is plain words and never ends so. Measured under 04-03's
+/// race gates: at the base, a `go` racing a verb or another `go` answered the second as is.
+pub(crate) fn read_again(e: &Error) -> bool {
+    match e {
+        Error::Conflict(m) => m.ends_with("changed while read; read it again"),
+        Error::Endpoint(m) => {
+            m.ends_with("changed on disk while the request was being served; retry")
+        }
+        _ => false,
+    }
+}
+
 /// The content id of the file `file` (`urn:file:…`) as it is now: the `if-match` its next
 /// write carries. It is the id of the bytes alone, which `ikigai-fs` accepts whatever media
 /// type it reads the file as. `None` when the realm keeps no file for it yet: an atom of
@@ -365,6 +382,7 @@ pub(crate) async fn version(inv: &Invocation<'_>, file: &str) -> Result<Option<S
             }
             Err(Error::NotFound(_)) => return Ok(None),
             Err(Error::Conflict(_)) => continue,
+            Err(e) if read_again(&e) => continue,
             Err(e) => return Err(e),
         }
     }
@@ -530,7 +548,11 @@ async fn shift(
     }
 }
 
-fn description(id: &str, summary: &str, content: &str) -> Description {
+/// The scope `go` declares as its floor: the family form of the grant to play, a presence
+/// test. See [`go`] for what it admits and why it is not the exact grant.
+pub const CAP_PLAY_FAMILY: &str = "urn:cap:resmud:play*";
+
+fn description(id: &str, requires: &str, summary: &str, content: &str) -> Description {
     Description::new(id)
         .title(id)
         .summary(summary)
@@ -539,7 +561,7 @@ fn description(id: &str, summary: &str, content: &str) -> Description {
         .action(
             ActionSpec::new(Verb::Sink)
                 .summary(summary)
-                .requires(CAP_PLAY)
+                .requires(requires)
                 .input(ArgSpec::new("content").summary(content).class(XSD_STRING))
                 .output("text/plain;charset=utf-8")
                 .fails(FailureClass::Denied)
@@ -798,6 +820,27 @@ async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Re
 /// means her atom changed after the attempt read it, so nothing it judged can be trusted: the
 /// attempt is thrown away and the next starts again from the version and the place. After
 /// `ATTEMPTS` attempts she does not move, and is told so.
+///
+/// **Its floor, and the grant a crossing checks** (Q6, I6). `go` declares
+/// [`CAP_PLAY_FAMILY`], `urn:cap:resmud:play*`, the family form: the kernel's floor, its
+/// manifold and `urn:kernel:validate` all judge a declared scope by one predicate,
+/// `cap_satisfies` (ikigai-core 0.3.5, `Capability::satisfies`), which reads a scope ending in
+/// `*` as a presence test, a `starts_with` on the text before it. So any held scope whose
+/// text begins `urn:cap:resmud:play` passes the floor, a `urn:cap:resmud:player…` scope
+/// included. ResMUD mints only two: `urn:cap:resmud:play`, the grant to play, and
+/// `urn:cap:resmud:play:realm:id:{realm}`, playing in one realm (a proposal). Within a realm
+/// the floor is all `go` asks. A crossing checks the exact grant itself,
+/// `inv.capability.allows(CAP_PLAY)`, before any portal or customs is read, and refuses
+/// `Denied` naming the grant and where she was going ("You may not go west: crossing into
+/// the garden takes the grant to play, which this session does not hold."): the floor's own
+/// refusal names no grant (docs/design/travel.md, Refusals), and it could not say where.
+///
+/// Why not the exact grant beside a narrower family (`urn:cap:resmud:play` and
+/// `urn:cap:resmud:play:*`): the kernel requires EVERY scope an action declares (its
+/// `Floor::unsatisfied` answers the first declared scope the capability does not satisfy),
+/// so the two would be demanded together, and a player who holds only `urn:cap:resmud:play`
+/// holds nothing beginning `urn:cap:resmud:play:`, and could not walk at all. `take` and
+/// `drop` keep the exact grant as their floor.
 pub fn go() -> AsyncFnEndpoint {
     AsyncFnEndpoint::new("resmud-go", |inv| {
         Box::pin(async move {
@@ -822,8 +865,16 @@ pub fn go() -> AsyncFnEndpoint {
                     Err(Error::Conflict(_)) => continue,
                     Err(e) => return Err(e),
                 };
-                let room = place(inv, &me).await?;
-                let way = border(inv, &me, &room, &bearing).await?;
+                // A read that met her atom (or a file the border reads) being replaced means
+                // this attempt read something already gone: judge it all again.
+                let room = match place(inv, &me).await {
+                    Err(e) if read_again(&e) => continue,
+                    read => read?,
+                };
+                let way = match border(inv, &me, &room, &bearing).await {
+                    Err(e) if read_again(&e) => continue,
+                    judged => judged?,
+                };
                 match relocate(
                     inv,
                     &me_iri,
@@ -836,6 +887,7 @@ pub fn go() -> AsyncFnEndpoint {
                 {
                     // Her atom changed since this attempt read it: judge it all again.
                     Err(Error::Conflict(_)) => continue,
+                    Err(e) if read_again(&e) => continue,
                     Err(e) => return Err(e),
                     Ok(()) => return Ok(text(format!("You go {bearing}, to the {}.", way.key))),
                 }
@@ -845,6 +897,7 @@ pub fn go() -> AsyncFnEndpoint {
     })
     .with_description(description(
         "resmud-go",
+        CAP_PLAY_FAMILY,
         "Walk through the exit on one bearing, out of the room you are in.",
         "the bearing to walk: north, south, east, west, up or down",
     ))
@@ -884,6 +937,7 @@ pub fn take() -> AsyncFnEndpoint {
     })
     .with_description(description(
         "resmud-take",
+        CAP_PLAY,
         "Pick up a thing that is in the room you are in.",
         "the key of the thing to take, such as lamp",
     ))
@@ -923,7 +977,45 @@ pub fn drop() -> AsyncFnEndpoint {
     })
     .with_description(description(
         "resmud-drop",
+        CAP_PLAY,
         "Put down a thing you carry, in the room you are in.",
         "the key of the thing to drop, such as lamp",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_read_that_met_a_file_being_replaced_is_read_again() {
+        // The two answers ikigai-fs 0.4.2 gives such a read, word for word.
+        assert!(read_again(&Error::Conflict(
+            "`urn:file:character/alice.ttl` changed while read; read it again".into()
+        )));
+        assert!(read_again(&Error::Endpoint(
+            "`urn:file:character/alice.ttl` changed on disk while the request was being served; \
+             retry"
+                .into()
+        )));
+        // A refusal of the border's own is the state saying no, never a read to repeat.
+        assert!(!read_again(&cannot(
+            "west",
+            "the way to the garden is not open from both sides"
+        )));
+        assert!(!read_again(&Error::Conflict(
+            "there is no exit north from the smithy: look to see the exits".into()
+        )));
+        assert!(!read_again(&Error::Endpoint("something else".into())));
+    }
+
+    #[test]
+    fn after_the_last_attempt_go_says_so_in_plain_words() {
+        let said = crate::refusal(&kept_changing("north"));
+        assert!(crate::is_plain(&said), "{said}");
+        assert_eq!(
+            said,
+            "Everything about you kept changing while you went north, so you did not move: try again."
+        );
+    }
 }

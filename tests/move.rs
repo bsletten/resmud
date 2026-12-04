@@ -404,3 +404,79 @@ fn one_player_moving_one_thing_twice_at_once_never_loses_it() {
         }
     }
 }
+
+/// `go` and the character's own player's verb rewriting her description, released together,
+/// round after round (D-08). Both rewrite her one atom, `character/alice.ttl`: `go` her
+/// place, the verb her description. Each writes with `if-match` the version it read, so
+/// whenever both answer success her atom holds both the new place and the new description;
+/// a refusal is plain. One realm: verbs do not run in a host of several.
+#[test]
+fn a_go_and_a_verb_on_one_character_at_once_lose_neither() {
+    let w = World::new();
+    // Her author's grant covers rewriting a character, as the runner's own tests grant it.
+    std::fs::write(
+        w.root().join("author/alice.ttl"),
+        "@prefix rml: <urn:resmud:term:name:> .\n\
+         <urn:resmud:author:id:alice> rml:key <urn:resmud:author:id:alice:key> ;\n    \
+         rml:grant \"urn:cap:resmud:write:thing\" , \"urn:cap:resmud:write:character\" .\n",
+    )
+    .unwrap();
+    let alice = w.alice();
+    for round in 0..12 {
+        let description = format!("A traveler with ink on her fingers, round {round}.");
+        w.publish(
+            &format!("describe-{round}"),
+            &format!(
+                r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#"))
+  ((iri "urn:resmud:character:id:alice") rm:description "{description}"))"#
+            ),
+        );
+        let here = w
+            .play("source urn:resmud:character:id:alice:place")
+            .unwrap();
+        let (bearing, there) = match here.as_str() {
+            "kitchen" => ("east", "garden"),
+            _ => ("west", "kitchen"),
+        };
+        let lines = [
+            format!("sink urn:resmud:verb:name:go {bearing}"),
+            format!("sink urn:resmud:verb:id:describe-{round}"),
+        ];
+        let barrier = Arc::new(Barrier::new(lines.len()));
+        let answers: Vec<_> = std::thread::scope(|s| {
+            let handles: Vec<_> = lines
+                .iter()
+                .map(|line| {
+                    let (barrier, kernel, cap) =
+                        (Arc::clone(&barrier), Arc::clone(&w.kernel), &alice);
+                    s.spawn(move || {
+                        barrier.wait();
+                        block_on(kernel.issue_in(repl(line), cap, resmud::corridor("alice")))
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let atom = w.file("character/alice.ttl");
+        let report = format!("round {round}: {answers:?}\n  her atom: {atom}");
+        for answer in &answers {
+            if let Err(e) = answer {
+                assert!(matches!(e, Error::Conflict(_)), "{report}");
+                assert!(resmud::is_plain(&resmud::refusal(e)), "{report}");
+            }
+        }
+        let place = w
+            .play("source urn:resmud:character:id:alice:place")
+            .unwrap();
+        if answers[0].is_ok() {
+            assert_eq!(place, there, "the go was lost: {report}");
+        }
+        if answers[1].is_ok() {
+            assert!(
+                atom.contains(&description),
+                "the verb's description was lost: {report}"
+            );
+        }
+    }
+}

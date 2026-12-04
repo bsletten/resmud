@@ -14,7 +14,7 @@
     rdfs:label "The grove" ;
     rml:shapes <urn:resmud:realm:id:grove:shape> ;
     rml:entailment <urn:resmud:realm:id:grove:entailment> ;
-    rml:accepts <urn:resmud:portal:id:forge-grove> ;
+    rml:accepts <urn:resmud:portal:id:forge-grove> , <urn:resmud:portal:id:grove-garden> ;
     rml:allows <urn:resmud:realm:id:grove:action:go> ,
                <urn:resmud:realm:id:grove:action:take> ,
                <urn:resmud:realm:id:grove:action:drop> ,
