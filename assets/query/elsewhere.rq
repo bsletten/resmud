@@ -1,0 +1,28 @@
+# Whether any atom of where things are, other than ?holder's, lists ?thing: one line when one
+# does, none when none does. A move that did not take a thing out of its source asks it before
+# it gives the thing back out of its destination (?holder): if the thing is nowhere else, the
+# move that took it out of the source was another move into the same destination (one player
+# sending the same take twice at once), and giving it back would leave it nowhere.
+#
+# The graphs are every atom of where things are the realm keeps a file for, which the edge
+# lists from the realm's directories in code. ?holder and ?thing are bound by the caller; the
+# VALUES row only puts them in scope, which a binding needs.
+PREFIX rm:  <https://iriref.org/resmud/core#>
+PREFIX rms: <https://iriref.org/resmud/space#>
+SELECT ?line ?holder ?thing WHERE {
+  VALUES (?holder ?thing) { (UNDEF UNDEF) }
+  GRAPH ?atom {
+    {
+      ?other rms:contains ?thing .
+      FILTER(STRSTARTS(STR(?other), "urn:resmud:room:id:"))
+    }
+    UNION
+    {
+      ?other rm:carries ?thing .
+      FILTER(STRSTARTS(STR(?other), "urn:resmud:character:id:"))
+    }
+  }
+  FILTER(?other != ?holder)
+  BIND("elsewhere" AS ?line)
+}
+LIMIT 1

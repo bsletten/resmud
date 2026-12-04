@@ -1,6 +1,6 @@
-# Whether a verb's plan places a thing that another holder already holds: one line per such
-# thing (its key), none when there is none. It is the guard the concern in
-# patch-holding.rq asked for, run before that patch is written: a thing is held in one place.
+# Whether a verb's plan places a thing that is, or would be, held somewhere else: one line per
+# such thing, none when there is none. It is the guard the concern in patch-holding.rq asked
+# for, run before that patch is written.
 #
 # Built on holds.rq, in its shape: a SELECT answering a line when the answer is yes. For the
 # one atom of where things are being written, ?holder and ?how say whose it is and how it
@@ -8,33 +8,58 @@
 # patch-holding.rq binds them; ?plan is the plan's graph and ?target the thing the verb was
 # run on, which fills the plan's placeholder <urn:resmud:argument:name:target>.
 #
-# The graphs it is given are the plan and every OTHER atom of where things are in the realm
-# (each room's contents, each character's carries), because whether a thing is held anywhere
-# is a question over all of them. The runner lists them from the world in code, as sight
-# filters the world's lines, since nothing in a named request filters a text's lines. A thing
-# the same plan creates is held nowhere yet, and a placement into the atom that already lists
-# the thing is not a second holding (that atom is not among the graphs).
+# A line is "held {thing}" or "twice {thing}", and the runner says each in its own sentence:
+#
+# - held: another room contains it or another character carries it NOW. The graphs given are
+#   the plan and every OTHER atom of where things are in the realm, because whether a thing is
+#   held anywhere is a question over all of them. The runner lists them from the realm's
+#   directories in code, since nothing in a named request lists a directory's files. A
+#   placement into the atom that already lists the thing is not a second holding (that atom
+#   is not among the graphs).
+# - twice: the same plan places it with another holder too, so the verb itself would hold it
+#   in two places. The plan's own placements count like any other: a thing the plan creates
+#   is held nowhere yet, but placing it twice is still twice.
+#
+# It reads the atoms as they are when it runs. Two verbs running at once each read the other's
+# atom before the other writes it, so both can pass and both write: nothing here, or in a
+# single file's if-match, makes the check and the write one step. See "Open decision: one
+# claim per thing" in docs/design/smallest-playable.md.
 #
 # ?holder, ?how, ?plan and ?target are bound by the caller; the VALUES row only puts the bound
 # names in scope, which a binding needs.
+PREFIX rm:  <https://iriref.org/resmud/core#>
+PREFIX rms: <https://iriref.org/resmud/space#>
 SELECT DISTINCT ?line ?holder ?how ?plan ?target WHERE {
   VALUES (?holder ?how ?target) { (UNDEF UNDEF UNDEF) }
   GRAPH ?plan { ?planned ?how ?value }
   BIND(IF(?planned = <urn:resmud:argument:name:target>, ?target, ?planned) AS ?s)
   BIND(IF(?value = <urn:resmud:argument:name:target>, ?target, ?value) AS ?thing)
   FILTER(?s = ?holder && STRSTARTS(STR(?thing), "urn:resmud:thing:id:"))
-  GRAPH ?atom {
-    {
-      ?other <https://iriref.org/resmud/space#contains> ?thing .
-      FILTER(STRSTARTS(STR(?other), "urn:resmud:room:id:"))
+  {
+    GRAPH ?atom {
+      {
+        ?other rms:contains ?thing .
+        FILTER(STRSTARTS(STR(?other), "urn:resmud:room:id:"))
+      }
+      UNION
+      {
+        ?other rm:carries ?thing .
+        FILTER(STRSTARTS(STR(?other), "urn:resmud:character:id:"))
+      }
     }
-    UNION
-    {
-      ?other <https://iriref.org/resmud/core#carries> ?thing .
-      FILTER(STRSTARTS(STR(?other), "urn:resmud:character:id:"))
-    }
+    FILTER(?atom != ?plan)
+    BIND("held" AS ?why)
   }
-  FILTER(?atom != ?plan)
-  BIND(STRAFTER(STR(?thing), "urn:resmud:thing:id:") AS ?line)
+  UNION
+  {
+    GRAPH ?plan { ?placer ?placed ?object }
+    BIND(IF(?placer = <urn:resmud:argument:name:target>, ?target, ?placer) AS ?other)
+    BIND(IF(?object = <urn:resmud:argument:name:target>, ?target, ?object) AS ?thing)
+    FILTER((?placed = rms:contains && STRSTARTS(STR(?other), "urn:resmud:room:id:"))
+           || (?placed = rm:carries && STRSTARTS(STR(?other), "urn:resmud:character:id:")))
+    FILTER(?other != ?holder)
+    BIND("twice" AS ?why)
+  }
+  BIND(CONCAT(?why, " ", STRAFTER(STR(?thing), "urn:resmud:thing:id:")) AS ?line)
 }
 ORDER BY ?line
