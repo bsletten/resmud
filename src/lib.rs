@@ -422,21 +422,30 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
             "place",
             "urn:resmud:character:id:{character}",
         ),
-        // What a character carries: the carries atom and the atoms of the things it lists,
-        // never the world.
+        // What a character carries: the carries atom, the atoms of the things it lists and
+        // each thing's customs in the realm she is in, never the world.
         query_in(
             "urn:resmud:character:id:{character}:carries:graph",
             "carries-graph",
             "urn:resmud:character:id:{character}",
             "urn:resmud:character:id:{character}:carries",
-        ),
-        // One sentence per thing, by label then by name, joined into one line.
+        )
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:character:id:{character}:realm"),
+        )),
+        // One sentence per thing the realm she is in admits, by label then by name, joined
+        // into one line (D-07).
         query_over(
             "urn:resmud:character:id:{character}:inventory",
             "inventory",
             "urn:resmud:character:id:{character}",
             "urn:resmud:character:id:{character}:carries:graph",
         )
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:character:id:{character}:realm"),
+        ))
         .fixing(FixedArgument::value("separator", " ")),
         query_atom(
             "urn:resmud:character:id:{character}:description",
@@ -469,7 +478,8 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
             "urn:resmud:character:id:{character}",
             "urn:resmud:character:id:{character}:sees:graph",
         ),
-        // Look at one name: its description, if the character sees it (`sight`).
+        // Look at one name: its description, if the character sees it and, for a thing, the
+        // realm she is in admits it (`sight`).
         TopologyRule::named_template(
             "urn:resmud:character:id:{character}:look:name:{name}",
             "urn:resmud:seen",
@@ -479,26 +489,39 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
         .fixing(FixedArgument::reference_template(
             "sees",
             template("urn:resmud:character:id:{character}:sees"),
+        ))
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:character:id:{character}:realm"),
         )),
         query_atom(
             "urn:resmud:room:id:{room}:description",
             "description",
             "urn:resmud:room:id:{room}",
         ),
-        // What a room holds: the contents atom and the atoms of the things it lists, never
-        // the world.
+        // What a room holds: the contents atom, the atoms of the things it lists and each
+        // thing's customs in the room's own realm, never the world.
         query_in(
             "urn:resmud:room:id:{room}:content:graph",
             "content-graph",
             "urn:resmud:room:id:{room}",
             "urn:resmud:room:id:{room}:content",
-        ),
+        )
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:room:id:{room}:realm"),
+        )),
+        // One sentence per thing the room's realm admits (D-07).
         query_over(
             "urn:resmud:room:id:{room}:content:line",
             "content",
             "urn:resmud:room:id:{room}",
             "urn:resmud:room:id:{room}:content:graph",
         )
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:room:id:{room}:realm"),
+        ))
         .fixing(FixedArgument::value("separator", " ")),
         // One row per exit, by bearing then by name, joined into one sentence.
         query_atom(
@@ -590,7 +613,7 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         .bind(Exact::new("urn:resmud:seen"), sight::seen())
         .bind(
             Exact::new("urn:resmud:world:character"),
-            sight::characters(),
+            sight::characters(keys.clone()),
         )
         .bind(Exact::new("urn:resmud:verb:name:go"), edge::go())
         .bind(Exact::new("urn:resmud:verb:name:take"), edge::take())
@@ -622,7 +645,8 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
             template("urn:resmud:character:id:{character}:carries"),
             holding::holding("carries", "character"),
         );
-    // A thing's or a room's home realm, and a thing's closure and customs in a realm. Tried
+    // A thing's or a room's home realm, the realm a character is in, and a thing's closure and
+    // customs in a realm. Tried
     // before the resource map, for the same reason: its thing and room views would otherwise
     // take `blaster:realm` as a thing's key.
     let realm_names = EndpointSpace::new()
@@ -633,6 +657,10 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         .bind(
             template("urn:resmud:room:id:{room}:realm"),
             home::home("room", keys.clone()),
+        )
+        .bind(
+            template("urn:resmud:character:id:{character}:realm"),
+            home::current(keys.clone()),
         )
         .bind(
             template("urn:resmud:realm:id:{realm}:closure:thing:id:{thing}"),

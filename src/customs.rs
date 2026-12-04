@@ -64,20 +64,26 @@ pub(crate) async fn violations(
 ) -> Result<Vec<String>> {
     let turtle = || ReprType::new("text/turtle").with_param("charset", "utf-8");
     let data = candidate.into_bytes();
-    let corridor_id = Representation::new(turtle(), data.clone()).content_id();
+    // The corridor is named by everything it serves, the candidate AND the shapes, and the
+    // kernel keys a confined answer on that name: so an answer kept from one call is served
+    // again only to a call over the very same two graphs, and each graph may be kept. (Kept,
+    // a customs answer is too, so an inventory or a room's text that reads one stays cached
+    // until an atom it read changes, D-07.)
+    let mut identity = data.clone();
+    identity.push(0);
+    identity.extend_from_slice(&shapes);
+    let corridor_id = Representation::new(turtle(), identity).content_id();
     let corridor = EndpointSpace::new()
-        // Uncacheable on purpose: the candidate is this call's, so nothing read from it may
-        // be kept for the next one.
         .bind(
             Exact::new("urn:resmud:candidate:data"),
             FnEndpoint::new("resmud-candidate", move |_| {
-                Ok(Representation::new(turtle(), data.clone()))
+                Ok(Representation::new(turtle(), data.clone()).cacheable())
             }),
         )
         .bind(
             Exact::new("urn:resmud:candidate:shape"),
             FnEndpoint::new("resmud-candidate-shape", move |_| {
-                Ok(Representation::new(turtle(), shapes.clone()))
+                Ok(Representation::new(turtle(), shapes.clone()).cacheable())
             }),
         );
     let unsupported = read_text(inv, "urn:resmud:query:id:unsupported").await?;
@@ -112,7 +118,9 @@ pub(crate) async fn violations(
 
 /// Run the CONSTRUCT `query` (its text) in a corridor holding only `graphs` (each a name and
 /// the Turtle it stands for) and the query module, over all of them, with `bindings`, and
-/// answer N-Triples. The corridor's graphs are this call's, so nothing is cached from them.
+/// answer N-Triples. The corridor is named by every graph it serves, name and bytes, and the
+/// kernel keys a confined answer on that name, so what is kept from it is served again only
+/// to a call over the very same graphs.
 async fn construct_confined(
     inv: &Invocation<'_>,
     query: String,
@@ -131,7 +139,7 @@ async fn construct_confined(
         corridor = corridor.bind(
             Exact::new(name.as_str()),
             FnEndpoint::new("resmud-closure-graph", move |_| {
-                Ok(Representation::new(turtle(), bytes.clone()))
+                Ok(Representation::new(turtle(), bytes.clone()).cacheable())
             }),
         );
     }
@@ -304,10 +312,7 @@ pub(crate) fn closure(realms: Vec<String>) -> AsyncFnEndpoint {
             read_only(inv, "a thing's closure")?;
             let (realm, thing) = keys(inv, &realms)?;
             let closure = closure_of(inv, &realm, &thing).await?;
-            Ok(Representation::new(
-                ReprType::new(N_TRIPLES),
-                closure.into_bytes(),
-            ))
+            Ok(Representation::new(ReprType::new(N_TRIPLES), closure.into_bytes()).cacheable())
         })
     })
     .with_description(
@@ -390,7 +395,8 @@ pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
             Ok(Representation::new(
                 ReprType::new(N_TRIPLES),
                 (triples.join("\n") + "\n").into_bytes(),
-            ))
+            )
+            .cacheable())
         })
     })
     .with_description(

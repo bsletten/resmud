@@ -56,7 +56,7 @@ serves them as file mounts and a mount whose directory is missing serves nothing
 | look | `urn:resmud:look` | **alias rule** in the personal corridor | → `urn:resmud:character:id:{character}:look`, which fills the `look` template with the room text and the inventory. The room is a reference to the character's place, which the kernel settles to the place's answer, so no code reads it |
 | manifold | `urn:resmud:manifold` | named request | `urn:kernel:actions` as Turtle, under the caller's capability |
 | affordance | `urn:resmud:affordance` | composition | the stored `affordance` query over the manifold and the realm atom: the realm's allowed actions that the caller's own manifold offers, one line each |
-| go | `urn:resmud:verb:name:go` | **Sink edge** (code) | decides, writes **one** atom (the character's) with the stored `relocate` CONSTRUCT, or refuses |
+| go | `urn:resmud:verb:name:go` | **Sink edge** (code) | decides, writes **one** atom (the character's) with the stored `relocate` CONSTRUCT and `if-match` the version it read first, or refuses. Each attempt reads that version, then her place, and judges the whole way from that fresh read: the exit, the room it leads to (one this world holds, in a realm it hosts: a dangling exit is refused, never walked into) and, into another realm, the border (the grant to play, the one portal both realms accept, the destination's customs over what she carries, what it refuses staying behind); a lost write throws the attempt away and judges again from where she is now. The border is [travel.md](https://github.com/bsletten/resmud/pull/18)'s |
 | take, drop | `urn:resmud:verb:name:{take\|drop}` | **Sink edge** (code) | each decides and writes **two** atoms, where the thing goes (the stored `put` CONSTRUCT) and then where it was (`remove`), each with `if-match`; see [The two-write move](#the-two-write-move) |
 | verb source | `urn:resmud:verb:id:{verb}:source` | **atom** (`verb/{verb}.sexpr`) | the verb as an s-expression; writable, which is how a player publishes it |
 | verb signature | `urn:resmud:verb:id:{verb}:signature` | **atom** (`verb/{verb}.sig.ttl`) | the author's `ikigai-sign` signature graph over the source |
@@ -386,6 +386,8 @@ A verb that creates a character can say where it is: the placing triple
 | case | error |
 |---|---|
 | `go north` where there is no north exit | **Conflict**: the state says no |
+| `go east` along an exit to a room this world does not hold, or that no hosted realm's list names (a dangling exit) | **Conflict**: "You cannot go east: that way leads nowhere this world holds." |
+| `go` across a border: no portal both realms accept, two of them, a session without the grant to play, customs that cannot judge what she carries | **Conflict**, or **Denied** naming the grant (the border is [travel.md](https://github.com/bsletten/resmud/pull/18)'s; `tests/travel.rs`) |
 | `take lamp` when the lamp is not here, is carried already, or does not exist | **Conflict** |
 | `drop lamp` when you do not carry it | **Conflict** |
 | a take or a drop that loses a race for the thing (someone else moved it first), or whose atoms kept changing | **Conflict**: "Someone else took the lamp first: …" |
@@ -539,6 +541,15 @@ so `if-match` cannot see it, for the same reason it cannot see two verbs. Under 
 proposed below, the two moves would rewrite one file, the lamp's claim, and one of them would
 lose that write before it took the lamp out of anything. It is logged as an issue rather than
 fixed on its own, since what closes it is this decision.
+
+**More evidence: a take during her own crossing.** A `take` reads where she is, then moves the
+thing; if her own `go` lands between the two, the take can finish against a room she has left,
+and the thing ends up in what she carries in the realm she walked into. Nothing gets past customs
+that way, since what she carries is judged again where she is, but it is the same family: a move
+that cannot see another move's write to a different atom (her character atom). Under the claim,
+the take would still win or lose on the thing's one file; seeing her place change would take the
+character atom's version in the same judgment. Recorded, not built around (ACCESSIBILITY.md,
+Known limitations).
 
 **Why `if-match` on one file cannot close it.** `ikigai-fs` compares a Sink's `if-match` with the
 one file it writes, under a lock on that file's directory. The two placements write two

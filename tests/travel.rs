@@ -266,6 +266,35 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
         "You cannot go west: the first realm could not judge what you carry, so you did not go: try again.",
     );
     assert_eq!(inventory(&h), BOTH);
+    // Already in such a realm, nothing it cannot judge is shown or moved: a look at its name
+    // and a drop treat it as not there, and the inventory and the look, which list what the
+    // realm says of each thing, are refused whole rather than shown without its word.
+    let h = Host::traveling("garden", &["lamp"], |base| {
+        std::fs::write(
+            base.join("realm/first/shape.ttl"),
+            "this is not Turtle, so no check can read these shapes <\n",
+        )
+        .unwrap();
+    });
+    let before = h.snapshot();
+    for line in [
+        "source urn:resmud:look",
+        "source urn:resmud:character:id:alice:inventory",
+    ] {
+        assert_eq!(
+            said(&h.play(line)),
+            "Something went wrong in the realm: try again, and if it keeps happening, tell the realm's operator."
+        );
+    }
+    assert_eq!(
+        said(&h.play("source urn:resmud:look:name:lamp")),
+        "You see no lamp here."
+    );
+    assert_eq!(
+        said(&h.play("sink urn:resmud:verb:name:drop lamp")),
+        "You do not carry the lamp: look to see what you carry."
+    );
+    assert_eq!(before, h.snapshot(), "something was written");
 }
 
 /// Rewrite the copy of `rel` (relative to the base) by replacing `from` with `to`, which must
