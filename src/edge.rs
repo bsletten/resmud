@@ -30,7 +30,7 @@
 //!    worst case is a thing listed in two places, never a thing nowhere. A player who meets
 //!    it is told so, in words, and told the move that puts it right.
 //! 2. Every write carries `if-match`: the content id of the atom as the edge read it, which
-//!    `ikigai-fs` (0.4.1) checks under a lock and refuses with `Conflict` when the file has
+//!    `ikigai-fs` (0.4.2) checks under a lock and refuses with `Conflict` when the file has
 //!    changed since. A destination that changed is read again and the move retried, a few
 //!    times; nothing has been written yet. A source that changed is read again too, and if the
 //!    thing is still there it is removed from the new version.
@@ -73,10 +73,12 @@
 //!    `if-match` with content built from what came before (deferred: WR-07 of the phase 3
 //!    review, read from `ikigai-fs`'s docs and not reproduced).
 //! 5. A destination the realm keeps no file for yet (a room with no contents atom, read as
-//!    empty) is created by the move, with no `if-match`, since there is no version to name.
-//!    A file that appears while that write is in flight is read again; one created by another
-//!    writer between the read and the write is replaced, because `ikigai-fs` 0.4.1 has no
-//!    create-only condition (see the design's "The two-write move").
+//!    empty) is created by the move create-only, `if-none-match=*`, since there is no version
+//!    to name: `ikigai-fs` 0.4.2 writes it only if no file is there, and answers `Conflict`
+//!    (writing nothing) when another writer created it first, between this move's read and
+//!    its write or while the write was in flight. The move then reads it again and puts the
+//!    thing in the file that is there, as for a lost `if-match`, so nothing another writer
+//!    placed there is replaced (review WR-08).
 //!
 //! | case | error |
 //! |---|---|
@@ -312,8 +314,8 @@ pub(crate) async fn version(inv: &Invocation<'_>, file: &str) -> Result<Option<S
 
 /// Rewrite `at` by the stored CONSTRUCT `query` (`put` or `remove`) with `thing`, and write
 /// it, but only while the file is still the version `if_match`. With no version (the file is
-/// not there) the write creates it; `ikigai-fs` refuses it (an `Endpoint` error saying the
-/// file changed) if the file appeared while the write was in flight.
+/// not there) the write creates it, create-only (`if-none-match=*`): `ikigai-fs` refuses it
+/// as `Conflict` if another writer created the file first.
 async fn rewrite(
     inv: &Invocation<'_>,
     at: &Holding,
@@ -324,9 +326,10 @@ async fn rewrite(
     let turtle = construct(inv, query, &at.atom, at.bindings(thing)).await?;
     let mut write = Request::new(Verb::Sink, iri(&at.file))
         .with_arg("content", ArgRef::Inline(turtle.into_bytes()));
-    if let Some(id) = if_match {
-        write = write.with_arg("if-match", ArgRef::Inline(id.as_bytes().to_vec()));
-    }
+    write = match if_match {
+        Some(id) => write.with_arg("if-match", ArgRef::Inline(id.as_bytes().to_vec())),
+        None => write.with_arg("if-none-match", ArgRef::Inline(b"*".to_vec())),
+    };
     inv.issue(write).await?;
     Ok(())
 }
@@ -351,8 +354,8 @@ async fn put(inv: &Invocation<'_>, at: &Holding, thing: &str, key: &str) -> Resu
         };
         match rewrite(inv, at, "put", thing, id.as_deref()).await {
             Err(Error::Conflict(_)) => continue,
-            // Creating the file, which another writer created first: `ikigai-fs` refuses to
-            // replace a file that appeared while the write was in flight, so read it again.
+            // Creating the file, which another writer created first: `ikigai-fs` 0.4.2 answers
+            // that as `Conflict` (above); an older one answered `Endpoint`. Read it again.
             Err(e @ Error::Endpoint(_)) if id.is_none() => {
                 if version(inv, &at.file).await?.is_some() {
                     continue;

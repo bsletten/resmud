@@ -438,7 +438,8 @@ fn kept_changing(what: &str, verb: &str) -> String {
 /// - Anything else written to another character's atoms is `Denied`: once a character
 ///   exists, only its own player may change it (travel decision 2: a refusal about who is
 ///   asking is `Denied`).
-/// - Any other atom with no file yet is written unconditionally, as before.
+/// - Any other atom with no file yet is created create-only too, so a thing, a room or a
+///   room's contents another writer created meanwhile is never replaced (review WR-08).
 ///
 /// Code, because no stored query sees who is asking, only a request carries a write
 /// condition, and only an endpoint can refuse.
@@ -455,7 +456,7 @@ async fn condition(
     let create = || Ok(Some(("if-none-match", "*".to_string())));
     match read {
         Some(id) if !owned || own => Ok(Some(("if-match", id.clone()))),
-        None if !owned => Ok(None),
+        None if !owned => create(),
         None if own => create(),
         None if atom.kind == "character" => {
             let carries = atom

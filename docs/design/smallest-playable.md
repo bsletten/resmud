@@ -474,15 +474,14 @@ transaction. So:
   one older would pass the `if-match` with content built from before it. That is read from
   `ikigai-fs`'s docs and not reproduced.
   A store with transactions (`ikigai-store`, once it is on core 0.3) would make the move one write.
-- **Creating a holding atom is not compared, by a move.** The verb runner now creates a
-  character's atom and what it carries create-only (`if-none-match=*`, which `ikigai-fs` 0.4.2
-  honors), so a verb never overwrites one another writer created meanwhile. A move's first write
-  into a room or character with no holding atom still writes the file without a condition, since
-  there is no version to name. `ikigai-fs` refuses the write if the file appears while the write
-  is in flight, and the move then reads it again. But if another writer creates the file between
-  this move's read and its write, the write replaces it, and a thing that writer placed is lost;
-  the same `if-none-match` would close that window for the moves too. The game itself creates a
-  holding atom with every room and character, so only a realm missing one meets it.
+- **Creating an atom is create-only.** Every write that creates a file, by a move or by the
+  verb runner, carries `if-none-match=*`, which `ikigai-fs` 0.4.2 honors: the file is written
+  only if none is there, and another writer's file created first is answered as Conflict, with
+  nothing written. The move or the runner then reads the file that is there and writes over that
+  version with `if-match`, as after any lost race, so a thing another writer placed in a room's
+  new contents atom is never replaced. Before review WR-08, a move's first write into a room or
+  character with no holding atom, and a verb's new thing, room or contents atom, went
+  unconditioned, and a file created between the read and the write was replaced.
 
 ## Open decision: one claim per thing
 
