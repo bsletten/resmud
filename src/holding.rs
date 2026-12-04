@@ -12,11 +12,44 @@
 //! that: `urn:iki:fn:compose`'s `||` falls back on ANY failure of its marker, a denial
 //! included, so a caller who may not read the file would be told the room is empty.
 
-use ikigai_core::{ArgSpec, AsyncFnEndpoint, Description, Error, ReprType, Representation, Verb};
+use ikigai_core::{
+    ArgSpec, AsyncFnEndpoint, Description, Error, Invocation, ReprType, Representation, Result,
+    Verb,
+};
 
 use crate::{iri, is_key};
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+
+/// Every atom of where things are that the realm keeps a file for, by its public name: one
+/// per `.ttl` file in `content/` (`urn:resmud:room:id:{room}:content`) and in `carries/`
+/// (`urn:resmud:character:id:{c}:carries`). Whether a thing is held anywhere is a question
+/// over all of them, so they are listed from the directories themselves, never from the
+/// world's list: a character or a room written by hand, or a verb that stopped before it
+/// registered what it created, has atoms the list does not name. A directory listing is never
+/// cached (`ikigai-fs`), so it is read afresh each time. A directory that is not there holds
+/// nothing, and a file whose name is not a key names no atom.
+pub(crate) async fn atoms(inv: &Invocation<'_>) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for (kind, holder) in [
+        ("content", "urn:resmud:room:id:"),
+        ("carries", "urn:resmud:character:id:"),
+    ] {
+        let listing = match inv.source(&iri(&format!("urn:file:{kind}"))).await {
+            Ok(listing) => listing,
+            Err(Error::NotFound(_)) => continue,
+            Err(e) => return Err(e),
+        };
+        names.extend(
+            String::from_utf8_lossy(&listing.bytes)
+                .lines()
+                .filter_map(|file| file.trim().strip_suffix(".ttl"))
+                .filter(|key| is_key(key))
+                .map(|key| format!("{holder}{key}:{kind}")),
+        );
+    }
+    Ok(names)
+}
 
 /// The atom of where things are for one kind of holder: `content` for a room, bound at
 /// `urn:resmud:room:id:{room}:content`, or `carries` for a character, bound at

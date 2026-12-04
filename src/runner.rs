@@ -24,6 +24,20 @@
 //! 4. **The shapes**: each rewritten atom (the stored `patch` CONSTRUCT) is checked against
 //!    the realm's shapes in a corridor holding only the candidate and the shapes (the stored
 //!    `validate` query). A violation is `InvalidArgument`, naming the thing and the rule.
+//!    Before that, an atom of where things are is refused as `Conflict` if the plan places a
+//!    thing another holder already holds, or places one thing with two holders (the stored
+//!    `held` query): "the lamp is already somewhere else, so the verb stash does not run",
+//!    "the verb scatter would put the pebble in two places, so it does not run". It names the
+//!    thing and the verb, never the holder, whom the player may not see. Whether a thing is
+//!    held anywhere is a question over every atom of where things are, so the query reads
+//!    them all but the one being written, listed from the realm's `content/` and `carries/`
+//!    directories (`holding::atoms`), never from the world's list, which a hand-written or
+//!    half-created atom is missing from. Step 5 checks again on every retry. A thing the same
+//!    plan creates is held nowhere yet, so creating and placing it once still runs. The check
+//!    reads and then the write writes, so two verbs at once can each pass before the other
+//!    writes and place one thing in two atoms: the `if-match` each write carries is on its
+//!    own file, and nothing compares the two (see "Open decision: one claim per thing" in the
+//!    design).
 //! 5. **The write**: every atom, under the clamp. A new atom also joins the world's list. A
 //!    room or a character the verb creates gets its atom of where things are too (the room's
 //!    contents, what the character carries), written after it, so the clamp must cover both.
@@ -45,7 +59,7 @@ use ikigai_core::{
 };
 use serde_json::json;
 
-use crate::query::{construct, select, text, uri};
+use crate::query::{construct, reread, select, text, uri};
 use crate::{
     iri, is_key, Realm, CAP_VERB_RUN, CAP_WRITE_PREFIX, SPACE_VOCABULARY, TARGET, VOCABULARY,
     WRITABLE_KINDS,
@@ -316,6 +330,66 @@ async fn violations(
     .await
 }
 
+/// Step 4's guard for `atom`, an atom of where things are that `holder` holds things in by
+/// `how`: refuse, as `Conflict` and before anything is written, a plan that places a thing
+/// another holder already holds, or that places one thing with two holders. The stored `held`
+/// query reads the plan and every other atom of where things are, listed from the realm's
+/// directories (`holding::atoms`), never from the world's list, which can miss one.
+///
+/// It reads, then the runner writes: two verbs at once can each pass before the other writes,
+/// and both write. A single file's `if-match` cannot close that, since the two writes are to
+/// two different files (see "Open decision: one claim per thing" in the design).
+async fn held_elsewhere(
+    inv: &Invocation<'_>,
+    verb: &str,
+    atom: &Atom,
+    (holder, how): (&str, &str),
+    plan: &str,
+    target: &str,
+) -> Result<()> {
+    let others = crate::holding::atoms(inv).await?;
+    let mut graphs = vec![plan];
+    graphs.extend(
+        others
+            .iter()
+            .map(String::as_str)
+            .filter(|name| *name != atom.name),
+    );
+    let graphs = graphs.join(" ");
+    let held = reread(
+        || {
+            select(
+                inv,
+                ArgRef::Reference(iri("urn:resmud:query:id:held")),
+                &graphs,
+                json!({
+                    "holder": uri(holder),
+                    "how": uri(how),
+                    "plan": uri(plan),
+                    "target": uri(target),
+                }),
+            )
+        },
+        || kept_changing("where things are", verb),
+    )
+    .await?;
+    match held.first().and_then(|line| line.split_once(' ')) {
+        Some(("twice", thing)) => Err(Error::Conflict(format!(
+            "the verb {verb} would put the {thing} in two places, so it does not run"
+        ))),
+        Some((_, thing)) => Err(Error::Conflict(format!(
+            "the {thing} is already somewhere else, so the verb {verb} does not run"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// The refusal for a verb whose reads of `what` kept ending in `Conflict`: nothing was written
+/// by the step that read it.
+fn kept_changing(what: &str, verb: &str) -> String {
+    format!("{what} kept changing while the verb {verb} ran, so it did not finish: try again")
+}
+
 /// Step 4 for one atom: the atom as the plan rewrites it, checked against the realm's
 /// `shapes`, and the version of its file it was read at (`None` when there is no file yet,
 /// so the write creates it). The version is read FIRST: a later version than the one the
@@ -336,32 +410,44 @@ async fn patched(
     };
     // An atom of where things are takes the plan's placements and loses nothing; every other
     // atom takes the plan's triples about its subject.
+    let kept = || kept_changing(&format!("the {}", atom.said()), verb);
     let candidate = match atom.holding() {
         Some((holder, how)) => {
-            construct(
-                inv,
-                "patch-holding",
-                &graph,
-                json!({
-                    "atom": uri(&atom.name),
-                    "holder": uri(&holder),
-                    "how": uri(&how),
-                    "plan": uri(plan),
-                    "target": uri(target),
-                }),
+            held_elsewhere(inv, verb, atom, (&holder, &how), plan, target).await?;
+            reread(
+                || {
+                    construct(
+                        inv,
+                        "patch-holding",
+                        &graph,
+                        json!({
+                            "atom": uri(&atom.name),
+                            "holder": uri(&holder),
+                            "how": uri(&how),
+                            "plan": uri(plan),
+                            "target": uri(target),
+                        }),
+                    )
+                },
+                kept,
             )
             .await?
         }
         None => {
-            construct(
-                inv,
-                "patch",
-                &graph,
-                json!({
-                    "atom": uri(&atom.name),
-                    "plan": uri(plan),
-                    "target": uri(target),
-                }),
+            reread(
+                || {
+                    construct(
+                        inv,
+                        "patch",
+                        &graph,
+                        json!({
+                            "atom": uri(&atom.name),
+                            "plan": uri(plan),
+                            "target": uri(target),
+                        }),
+                    )
+                },
+                kept,
             )
             .await?
         }
