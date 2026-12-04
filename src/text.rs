@@ -39,6 +39,10 @@ pub const QUERIES: &[(&str, &str)] = &[
     ("remove", include_str!("../assets/query/remove.rq")),
     ("sees", include_str!("../assets/query/sees.rq")),
     ("subject", include_str!("../assets/query/subject.rq")),
+    (
+        "unsupported",
+        include_str!("../assets/query/unsupported.rq"),
+    ),
     ("validate", include_str!("../assets/query/validate.rq")),
 ];
 

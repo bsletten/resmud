@@ -23,7 +23,13 @@
 //!    `urn:resmud:author:` is SEALED, and the whole verb is `Denied`.
 //! 4. **The shapes**: each rewritten atom (the stored `patch` CONSTRUCT) is checked against
 //!    the realm's shapes in a corridor holding only the candidate and the shapes (the stored
-//!    `validate` query). A violation is `InvalidArgument`, naming the thing and the rule.
+//!    `validate` query: `sh:minCount`, `sh:maxCount`, `sh:not` over a class). A violation
+//!    is `InvalidArgument`, naming the thing and the rule. The shapes also refuse, every
+//!    write, while they use a constraint the check cannot read (the stored `unsupported`
+//!    query names each: "the realm's shapes use pattern, which this check can't read yet"),
+//!    so a shape it cannot read never passes a write. Both are stored queries; the runner
+//!    runs the two in the same confined corridor and joins their lines, which is code only
+//!    because one stored query cannot run another.
 //!    Before that, an atom of where things are is refused as `Conflict` if the plan places a
 //!    thing another holder already holds (the stored `held` query), so a verb cannot hold one
 //!    thing in two places: "the lamp is already somewhere else, so the verb stash does not
@@ -284,7 +290,9 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
 }
 
 /// Step 4: the realm's shapes against one candidate atom, in a corridor that holds only the
-/// candidate, the shapes and the query module. Each violation is one line.
+/// candidate, the shapes and the query module. Each violation is one line, after one line
+/// for each construct the shapes use that the check cannot read (the stored `unsupported`
+/// query, over the shapes alone).
 async fn violations(
     inv: &Invocation<'_>,
     shapes: Vec<u8>,
@@ -308,6 +316,7 @@ async fn violations(
                 Ok(Representation::new(turtle(), shapes.clone()))
             }),
         );
+    let unsupported = read_text(inv, "urn:resmud:query:id:unsupported").await?;
     let query = read_text(inv, "urn:resmud:query:id:validate").await?;
     let confined = inv.confine(
         iri(&format!("urn:resmud:corridor:candidate:{corridor_id}")),
@@ -316,13 +325,25 @@ async fn violations(
             Arc::new(ikigai_sparql::space()),
         ])),
     );
-    select(
+    // A shape the check cannot read refuses every write, so its lines come first. Two
+    // stored queries, joined here, because one stored query cannot run another.
+    let mut lines = select(
         &confined,
-        ArgRef::Inline(query.into_bytes()),
-        "urn:resmud:candidate:data urn:resmud:candidate:shape",
+        ArgRef::Inline(unsupported.into_bytes()),
+        "urn:resmud:candidate:shape",
         json!({}),
     )
-    .await
+    .await?;
+    lines.extend(
+        select(
+            &confined,
+            ArgRef::Inline(query.into_bytes()),
+            "urn:resmud:candidate:data urn:resmud:candidate:shape",
+            json!({}),
+        )
+        .await?,
+    );
+    Ok(lines)
 }
 
 /// Whether `name` names an atom of where things are: a room's contents

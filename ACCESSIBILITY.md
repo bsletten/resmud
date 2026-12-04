@@ -170,7 +170,11 @@ What the build now holds, and how:
   between the two writes sees it in the room and with the taker. The sentence a player reads after
   a lost race or a failed move is tested; what someone else sees during that moment is not.
 - **The shapes cover only what a verb writes.** A realm's own files, written by its operator, are
-  not checked, and the check reads only `sh:targetClass`, `sh:path` and `sh:minCount`.
+  not checked. The check reads `sh:targetClass`, a predicate `sh:path`, `sh:minCount`,
+  `sh:maxCount`, `sh:not` over a class and `sh:message`, and a shape that uses anything else
+  refuses every write in plain words that name it (`The realm's rules refuse the verb polish: the
+  realm's shapes use pattern, which this check can't read yet.`), rather than letting a write pass
+  unchecked.
 - Live updates (a room's text changing as its contents change) will need a way to pause them (WCAG
   2.2.2). This build pushes nothing: text changes only when the player asks again.
 
@@ -206,3 +210,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-11-21 | A room's exits are listed by bearing, then by name, the same way every time (resmud#60). |
 | 2026-12-03 | A player who loses a race for a thing never keeps it, and is never told the thing is in two places when it is not (bsletten/resmud#19). |
 | 2026-12-03 | A verb that would place a thing someone already holds is refused, naming the thing and never the holder: `The lamp is already somewhere else, so the verb stash does not run.` |
+| 2026-12-03 | The shapes refuse what `sh:maxCount` and `sh:not` forbid, in the shape's own words or a plain default (`the blaster must have no damage`, `the sword can't be a weapon`), and refuse every write while they use a constraint the check cannot read, naming it. |

@@ -171,11 +171,20 @@ plays them against the kernel.
   way to become a name. They are cacheable for good.
 - **The stored-query shapes check** (`assets/query/validate.rq`, run by the runner): the realm's
   shapes are enforced by a stored SPARQL query, not a SHACL engine, because `ikigai-shacl` is not on
-  ikigai-core 0.3 yet. The query implements only the SHACL Core fragment the shapes use
-  (`sh:targetClass`, a predicate `sh:path`, `sh:minCount`, `sh:message`), and says so; a shape that
-  uses anything else is not checked. The runner runs it over each candidate atom in a confined
-  corridor that holds only the candidate and the shapes, so the check can read nothing else. When
-  `ikigai-shacl` moves to core 0.3, the runner calls it instead and the query goes.
+  ikigai-core 0.3 yet. The query reads a SHACL Core fragment, and says which: `sh:targetClass`, a
+  predicate `sh:path`, `sh:minCount`, `sh:maxCount` (including `sh:maxCount 0`), `sh:not` over one
+  `sh:class` on a node shape, and `sh:message`. One UNION branch per constraint, one plain line per
+  violation: the thing's label or key, then the shape's `sh:message` or a default, "needs at least
+  1 description", "can carry at most 1 label", "must have no damage" (for `sh:maxCount 0`), "can't
+  be a weapon". A thing is of the class an `sh:not` forbids when it is typed as that class or as a
+  class that reaches it through `rdfs:subClassOf*` in the candidate's graphs (the atom and the
+  shapes); a shape still applies to a thing typed directly as its `sh:targetClass`, and the full
+  closure is travel's per-realm entailment, later. The check fails closed: a shape that uses
+  anything else refuses every write, naming it ("the realm's shapes use pattern, which this check
+  can't read yet"), from a second stored query, `assets/query/unsupported.rq`. The runner runs both
+  over each candidate atom in a confined corridor that holds only the candidate and the shapes, so
+  the check can read nothing else, and joins their lines, because one stored query cannot run
+  another. When `ikigai-shacl` moves to core 0.3, the runner calls it instead and the queries go.
 
 - **The door** (`src/door.rs`): a host's face, which no name can be, because nothing in the
   kernel reads a terminal. It is the engine plus two pieces. A word table maps a player's words
@@ -328,13 +337,16 @@ A verb that creates a character can say where it is: the placing triple
 | a verb that writes what its author's grant and its caller's capability together do not cover | **Denied** |
 | a verb that would write a sealed name | **Denied** |
 | a thing created without a text description | **InvalidArgument** from the shapes (the accessibility floor) |
+| a verb whose atom carries more than a shape's `sh:maxCount` allows, or is of a class a shape's `sh:not` forbids | **InvalidArgument**, in the shape's `sh:message` or a plain default: "the blaster must have no damage", "the sword can't be a weapon" |
+| a verb run while the realm's shapes use a constraint the check cannot read | **InvalidArgument**, naming it: "the realm's shapes use pattern, which this check can't read yet" |
 | a verb whose source is not a `(graph …)`, or that writes nothing | **InvalidArgument** |
 | a verb that needs a thing and is given none, or a blank one | **MissingArgument** |
 | `go`, `take` or `drop` given no word, or a blank one | **MissingArgument** |
 | writing an atom by its public name | **Unsupported** |
 | reading or writing the realm's files from outside it | **Unresolved** |
 
-Every row is tested in `tests/refusal.rs`, `tests/play.rs`, `tests/move.rs` or `tests/holding.rs`,
+Every row is tested in `tests/refusal.rs`, `tests/play.rs`, `tests/move.rs`, `tests/holding.rs` or
+`tests/customs.rs`,
 including the verb runner's two quieter paths, a verb name that is not a name and a plan that
 writes nothing (PR 4). A refused request writes nothing. A blank word counts as a word left out because the `ikigai` REPL sends a
 `sink` with nothing after its target as empty content, never as none.

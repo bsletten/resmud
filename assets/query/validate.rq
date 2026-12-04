@@ -7,10 +7,16 @@
 # - sh:minCount: "needs at least {min} {path}".
 # - sh:maxCount: "can carry at most {max} {path}", and for sh:maxCount 0 "must have no
 #   {path}".
+# - sh:not [ sh:class C ] on a node shape: "can't be a {class}". A thing is a C when it is
+#   typed as C or as a class that reaches C through rdfs:subClassOf*, read over the default
+#   graph, which ikigai-sparql makes the union of the graphs listed (the candidate and the
+#   shapes) and its own vocabulary, whose classes are not the realm's.
 #
-# {path} is the path's local name. A shape applies to a thing typed as its sh:targetClass
-# in the candidate itself. This reads sh:targetClass, sh:property, an IRI sh:path,
-# sh:minCount, sh:maxCount and sh:message.
+# {path} and {class} are local names, the class's in lower case. A shape applies to a thing
+# typed as its sh:targetClass in the candidate itself. This reads sh:targetClass,
+# sh:property, an IRI sh:path, sh:minCount, sh:maxCount, sh:not over one sh:class and
+# sh:message. A shape that uses anything else refuses every write: the stored `unsupported`
+# query names it, and the runner joins its lines to these.
 PREFIX sh:   <http://www.w3.org/ns/shacl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT DISTINCT ?line WHERE {
@@ -52,6 +58,19 @@ SELECT DISTINCT ?line WHERE {
     BIND(COALESCE(?message,
                   IF(?max = 0, CONCAT("must have no ", ?local),
                      CONCAT("can carry at most ", STR(?max), " ", ?local))) AS ?says)
+  }
+  UNION
+  {
+    GRAPH <urn:resmud:candidate:shape> {
+      ?shape sh:targetClass ?class ; sh:not ?neg .
+      ?neg sh:class ?forbidden .
+      OPTIONAL { ?shape sh:message ?message }
+    }
+    GRAPH <urn:resmud:candidate:data> { ?focus a ?class }
+    FILTER EXISTS { ?focus a/rdfs:subClassOf* ?forbidden }
+    BIND(COALESCE(?message,
+                  CONCAT("can't be a ", LCASE(REPLACE(STR(?forbidden), "^.*[#/:]", ""))))
+         AS ?says)
   }
   OPTIONAL {
     SELECT ?focus (MIN(STR(?label)) AS ?name) WHERE {

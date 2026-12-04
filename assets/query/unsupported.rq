@@ -1,0 +1,68 @@
+# What the realm's shapes use that the shapes check (the stored `validate` query) cannot
+# read: one line per construct, which a player reads, naming it by its short name ("the
+# realm's shapes use pattern, which this check can't read yet"). Any line refuses every
+# write a verb makes, because a shape the check cannot read must refuse, never pass: a
+# realm cannot vouch for a write it cannot check.
+#
+# The check reads sh:targetClass, sh:property, an sh:path whose value is an IRI,
+# sh:minCount, sh:maxCount, sh:not on a node shape whose value carries one sh:class and no
+# other SHACL predicate, that sh:class, and sh:message; the annotations sh:name,
+# sh:description, sh:order, sh:group and sh:defaultValue never change a verdict. Every other
+# predicate in the SHACL namespace is named by its local name, and three uses by a phrase:
+# an sh:path that is not an IRI, "a path that is not one property"; an sh:not over anything
+# but one sh:class, "not over anything but a class"; an sh:not on a shape with an sh:path,
+# "not on a property's values". An sh:class anywhere but as the one constraint of an sh:not
+# is "class". Predicates outside the SHACL namespace (rdf:type, rdfs:subClassOf, a list's
+# rdf:first) are data, not constraints, and are never named.
+PREFIX sh: <http://www.w3.org/ns/shacl#>
+SELECT DISTINCT ?line WHERE {
+  GRAPH <urn:resmud:candidate:shape> {
+    {
+      ?s ?p ?o .
+      FILTER(STRSTARTS(STR(?p), "http://www.w3.org/ns/shacl#"))
+      FILTER(?p NOT IN (sh:targetClass, sh:property, sh:path, sh:minCount, sh:maxCount,
+                        sh:not, sh:class, sh:message, sh:name, sh:description, sh:order,
+                        sh:group, sh:defaultValue))
+      BIND(STRAFTER(STR(?p), "http://www.w3.org/ns/shacl#") AS ?name)
+    }
+    UNION
+    {
+      ?s sh:path ?o .
+      FILTER(!isIRI(?o))
+      BIND("a path that is not one property" AS ?name)
+    }
+    UNION
+    {
+      ?s sh:not ?o .
+      FILTER NOT EXISTS {
+        ?o sh:class ?c .
+        FILTER NOT EXISTS { ?o sh:class ?other . FILTER(?other != ?c) }
+        FILTER NOT EXISTS {
+          ?o ?q ?x .
+          FILTER(STRSTARTS(STR(?q), "http://www.w3.org/ns/shacl#") && ?q != sh:class)
+        }
+      }
+      BIND("not over anything but a class" AS ?name)
+    }
+    UNION
+    {
+      ?s sh:not ?o ; sh:path ?p .
+      BIND("not on a property's values" AS ?name)
+    }
+    UNION
+    {
+      ?s sh:class ?o .
+      FILTER NOT EXISTS {
+        ?shape sh:not ?s .
+        FILTER NOT EXISTS { ?s sh:class ?other . FILTER(?other != ?o) }
+        FILTER NOT EXISTS {
+          ?s ?q ?x .
+          FILTER(STRSTARTS(STR(?q), "http://www.w3.org/ns/shacl#") && ?q != sh:class)
+        }
+      }
+      BIND("class" AS ?name)
+    }
+  }
+  BIND(CONCAT("the realm's shapes use ", ?name, ", which this check can't read yet") AS ?line)
+}
+ORDER BY ?line
