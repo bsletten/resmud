@@ -656,14 +656,10 @@ fn a_host_needs_one_base_and_each_realm_once() {
 
 // ---- nothing new is made in a host of several realms ------------------------------------
 
-/// The one sentence a verb a player wrote is refused with in a host of several realms, as a
-/// door shows it, for the verb `verb`.
-fn no_verbs_here(verb: &str) -> String {
-    format!(
-        "Verbs a player wrote do not run in a world of more than one realm yet, so the verb \
-         {verb} does not run."
-    )
-}
+/// The one sentence a verb a player wrote, `polish`, is refused with in a host of several
+/// realms, as a door shows it.
+const POLISH_DOES_NOT_RUN: &str =
+    "Verbs a player wrote do not run in a world of more than one realm yet, so the verb polish does not run.";
 
 #[test]
 fn nothing_new_is_made_in_a_host_of_several_realms() {
@@ -676,7 +672,7 @@ fn nothing_new_is_made_in_a_host_of_several_realms() {
             matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
             "{part}: {refused:?}"
         );
-        assert_eq!(said(&refused), no_verbs_here("polish"), "{part}");
+        assert_eq!(said(&refused), POLISH_DOES_NOT_RUN, "{part}");
     }
     for realm in ["forge", "grove", "first"] {
         assert!(
@@ -735,7 +731,7 @@ fn a_verb_does_not_run_in_a_host_of_several_realms() {
         host.alice(),
         resmud::corridor("alice"),
     );
-    let sentence = no_verbs_here("polish");
+    let sentence = POLISH_DOES_NOT_RUN;
     match door.eval("sink urn:resmud:verb:id:polish lamp") {
         resmud::door::Turn::Refused { said, error } => {
             assert_eq!(said, sentence);
@@ -747,16 +743,19 @@ fn a_verb_does_not_run_in_a_host_of_several_realms() {
         other => panic!("expected a refusal, got {other:?}"),
     }
     // The same sentence for a run with no thing, and for a verb nobody published.
-    for (line, verb) in [
-        ("sink urn:resmud:verb:id:polish", "polish"),
-        ("sink urn:resmud:verb:id:dance lamp", "dance"),
+    for (line, sentence) in [
+        ("sink urn:resmud:verb:id:polish", POLISH_DOES_NOT_RUN),
+        (
+            "sink urn:resmud:verb:id:dance lamp",
+            "Verbs a player wrote do not run in a world of more than one realm yet, so the verb dance does not run.",
+        ),
     ] {
         let refused = host.play(line);
         assert!(
             matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
             "{line}: {refused:?}"
         );
-        assert_eq!(said(&refused), no_verbs_here(verb), "{line}");
+        assert_eq!(said(&refused), sentence, "{line}");
     }
     // Nothing about a verb a player wrote is served: its source is not read either.
     for part in ["source", "signature", "author", "plan"] {
