@@ -4,9 +4,15 @@
 # urn:resmud:realm:id:forge:term:name:, which no other realm reads. Sealed: no verb may write
 # it.
 @prefix rm:    <https://iriref.org/resmud/core#> .
+@prefix rdf:   <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix forge: <urn:resmud:realm:id:forge:term:name:> .
 
 forge:EnergyLance a rdfs:Class ;
     rdfs:subClassOf rm:RangedWeapon ;
     rdfs:label "energy lance" .
+
+forge:charge a rdf:Property ;
+    rdfs:subPropertyOf rm:damage ;
+    rdfs:label "charge" ;
+    rdfs:comment "What the forge calls the harm a charged thing does: a damage, by another name." .

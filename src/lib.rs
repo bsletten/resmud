@@ -737,8 +737,12 @@ pub fn kernel(realm: &Realm, extra: Vec<Arc<dyn Space>>) -> Result<Kernel, Decla
 /// realm's directory holds its file, in host order. A thing's or a room's home realm is the
 /// realm whose world list names it (`urn:resmud:thing:id:{thing}:realm`).
 ///
-/// It refuses to open, with `InvalidArgument` in plain words, when `realms` is empty, or when
-/// two realms are opened at different bases or share a key.
+/// It refuses to open, with `InvalidArgument` in plain words, when `realms` is empty, when
+/// two realms are opened at different bases or share a key, when two realms hold a room or
+/// thing of the same key, or when a realm's world list disagrees with the directories: it
+/// names a room or thing whose file is not in that realm's directory, or one another realm
+/// holds. Those are read once, here; nothing in play writes a world list in a host of several
+/// realms, so they hold for as long as it runs.
 ///
 /// ```
 /// let base = tempfile::tempdir().unwrap();

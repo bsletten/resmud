@@ -156,9 +156,39 @@ async fn construct_confined(
         .map_err(|_| Error::Endpoint("a CONSTRUCT answered something other than UTF-8".into()))
 }
 
-/// The refusal for a realm that cannot judge a thing, and why: an error, never an admission.
-fn unjudged(realm: &str, thing: &str, why: &str) -> Error {
-    Error::Conflict(format!("the {realm} cannot judge the {thing}: {why}"))
+/// The refusal for a realm (`who`, as [`said`] says it) that cannot judge a thing, and why: an
+/// error, never an admission.
+fn unjudged(who: &str, thing: &str, why: &str) -> Error {
+    Error::Conflict(format!("{who} cannot judge the {thing}: {why}"))
+}
+
+/// What realm `realm` is called in a sentence: its atom's label, its first letter lowered
+/// ("the first realm", "the forge"), or "the {realm}" when it has none that is plain words.
+async fn said(inv: &Invocation<'_>, realm: &str) -> String {
+    let atom = format!("urn:resmud:realm:id:{realm}");
+    let label = select(
+        inv,
+        ArgRef::Inline(
+            "SELECT ?realm ?line WHERE { ?realm <http://www.w3.org/2000/01/rdf-schema#label> \
+             ?label BIND(STR(?label) AS ?line) } ORDER BY ?line LIMIT 1"
+                .as_bytes()
+                .to_vec(),
+        ),
+        &atom,
+        json!({ "realm": uri(&atom) }),
+    )
+    .await
+    .ok()
+    .and_then(|lines| lines.into_iter().next())
+    .filter(|label| crate::is_plain(label) && !label.trim().is_empty());
+    match label {
+        Some(label) => {
+            let mut chars = label.trim().chars();
+            let first = chars.next().map(|c| c.to_lowercase().collect::<String>());
+            first.unwrap_or_default() + chars.as_str()
+        }
+        None => format!("the {realm}"),
+    }
 }
 
 /// The realm and thing keys a closure or customs name was bound with, each checked: the realm
@@ -195,6 +225,7 @@ fn read_only(inv: &Invocation<'_>, what: &str) -> Result<()> {
 /// The closure of thing `thing` in realm `realm`, as sorted N-Triples.
 async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<String> {
     let name = format!("urn:resmud:thing:id:{thing}");
+    let who = said(inv, realm).await;
     // The thing's home realm, from the realms' world lists; one no list holds has no home,
     // and no vocabulary to read it by, so it is not judged.
     let home = read_text(inv, &format!("{name}:realm")).await?;
@@ -212,18 +243,18 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
         json!({ "realm": uri(&format!("urn:resmud:realm:id:{realm}")) }),
     )
     .await
-    .map_err(|_| unjudged(realm, thing, "what it is cannot be read"))?;
+    .map_err(|_| unjudged(&who, thing, "the realm cannot be read"))?;
     let [entailment] = named.as_slice() else {
-        return Err(unjudged(realm, thing, "it does not name one way to reason"));
+        return Err(unjudged(&who, thing, "it does not name one way to reason"));
     };
     let entailment = read_text(inv, entailment)
         .await
-        .map_err(|_| unjudged(realm, thing, "its way to reason cannot be read"))?;
+        .map_err(|_| unjudged(&who, thing, "its way to reason cannot be read"))?;
     let atom = match inv.source(&iri(&name)).await {
         Ok(atom) => atom.bytes,
         Err(Error::NotFound(_)) => {
             return Err(Error::NotFound(format!(
-                "there is no {thing} here for the {realm} to judge"
+                "there is no {thing} here for {who} to judge"
             )))
         }
         Err(e) => return Err(e),
@@ -237,13 +268,13 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
         let bytes = inv
             .source(&iri(&vocabulary))
             .await
-            .map_err(|_| unjudged(realm, thing, "the words it would be read by cannot be read"))?
+            .map_err(|_| unjudged(&who, thing, "the words it would be read by cannot be read"))?
             .bytes;
         graphs.push((vocabulary, bytes));
     }
     let entailed = construct_confined(inv, entailment, graphs, json!({}))
         .await
-        .map_err(|_| unjudged(realm, thing, "its way to reason did not run"))?;
+        .map_err(|_| unjudged(&who, thing, "its way to reason did not run"))?;
     let projection = read_text(inv, "urn:resmud:query:id:closure").await?;
     let closure = construct_confined(
         inv,
@@ -259,7 +290,7 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
     lines.sort_unstable();
     lines.dedup();
     if lines.is_empty() {
-        return Err(unjudged(realm, thing, "nothing is said about what it is"));
+        return Err(unjudged(&who, thing, "nothing is said about what it is"));
     }
     Ok(lines.join("\n") + "\n")
 }
@@ -332,17 +363,18 @@ pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
         Box::pin(async move {
             read_only(inv, "a realm's customs")?;
             let (realm, thing) = keys(inv, &realms)?;
+            let who = said(inv, &realm).await;
             let closure = inv
                 .source(&iri(&format!(
                     "urn:resmud:realm:id:{realm}:closure:thing:id:{thing}"
                 )))
                 .await?;
             let closure = String::from_utf8(closure.bytes)
-                .map_err(|_| unjudged(&realm, &thing, "what it is cannot be read"))?;
+                .map_err(|_| unjudged(&who, &thing, "what it is cannot be read"))?;
             let shapes = inv
                 .source(&iri(&format!("urn:resmud:realm:id:{realm}:shape")))
                 .await
-                .map_err(|_| unjudged(&realm, &thing, "its rules cannot be read"))?
+                .map_err(|_| unjudged(&who, &thing, "its rules cannot be read"))?
                 .bytes;
             let lines = violations(inv, shapes, closure).await?;
             let subject = format!("<urn:resmud:thing:id:{thing}>");

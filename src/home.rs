@@ -19,6 +19,15 @@
 //! `sight::characters` is code). [`home`] reads each hosted realm's list and answers the key
 //! of the first that names the thing or room.
 //!
+//! **Why the lists are checked when the host opens.** The union reads a file from whichever
+//! directory holds it, and the home realm comes from the lists, so a hand-edited list could
+//! give a thing a home whose directory does not hold it, and two realms holding one key would
+//! let the union judge the wrong atom. [`check`] refuses to open such a world, in plain words.
+//! Nothing in play writes a list in a host of several realms, so what it read stays true while
+//! the host runs.
+//!
+
+use std::collections::BTreeMap;
 
 use ikigai_core::{
     ArgSpec, AsyncFnEndpoint, Description, Error, Invocation, Iri, Request, Result, Verb,
@@ -33,6 +42,9 @@ const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 /// realms: rooms, things, rooms' contents, authors and verbs. A character's atoms are not
 /// among them: they live beside `realm/`, outside every realm.
 pub(crate) const DIRECTORIES: [&str; 5] = ["room", "thing", "content", "author", "verb"];
+
+/// The kinds of atom a world list names that the host checks against the directories.
+const LISTED: [&str; 2] = ["room", "thing"];
 
 /// The file `path` in directory `dir` of realm `realm`, by the name a host of several realms
 /// serves it at.
@@ -196,8 +208,20 @@ fn refused(detail: String) -> Error {
     }
 }
 
-/// Whether `realms` may be hosted together, read once when the host opens: at least one
-/// realm, all at one base, no key twice.
+/// Whether `realms` may be hosted together, read once from their directories when the host
+/// opens: at least one realm, all at one base, no key twice. A host of several also needs:
+///
+/// - no room or thing key held by two realms' directories, since the union would read only
+///   the first;
+/// - a world list in each realm;
+/// - every room or thing line of a realm's list (`urn:resmud:room:id:{key}`,
+///   `urn:resmud:thing:id:{key}`) naming a file in that realm's own directory, and no realm's
+///   room or thing named by another realm's list, so a thing's home is the realm that holds
+///   it. Lines for characters, contents and what characters carry are not checked: a character
+///   belongs to no realm, and a contents atom may not have a file yet.
+///
+/// A room or thing no list names is allowed: it has no home realm, so whatever needs one
+/// fails closed.
 pub(crate) fn check(realms: &[Realm]) -> Result<()> {
     let Some(first) = realms.first() else {
         return Err(refused("a world needs at least one realm to host".into()));
@@ -219,5 +243,78 @@ pub(crate) fn check(realms: &[Realm]) -> Result<()> {
         }
         seen.push(realm.id());
     }
+    if realms.len() == 1 {
+        return Ok(());
+    }
+    // Which realm's directory holds each room and thing key.
+    let mut holders: BTreeMap<(&str, String), &str> = BTreeMap::new();
+    for realm in realms {
+        for kind in LISTED {
+            for key in keys_in(&realm.root().join(kind)) {
+                if let Some(other) = holders.insert((kind, key.clone()), realm.id()) {
+                    return Err(refused(format!(
+                        "{} and {} both hold the {key}, so they cannot be hosted together",
+                        said(other),
+                        said(realm.id())
+                    )));
+                }
+            }
+        }
+    }
+    for realm in realms {
+        let list = std::fs::read_to_string(realm.root().join("world.txt")).map_err(|_| {
+            refused(format!(
+                "{} has no world list it can read, so it cannot be hosted with another realm",
+                said(realm.id())
+            ))
+        })?;
+        for line in list.lines().map(str::trim) {
+            let Some((kind, key)) = LISTED.iter().find_map(|kind| {
+                line.strip_prefix(&format!("urn:resmud:{kind}:id:"))
+                    .filter(|key| is_key(key))
+                    .map(|key| (*kind, key))
+            }) else {
+                continue;
+            };
+            match holders.get(&(kind, key.to_string())) {
+                Some(holder) if *holder == realm.id() => {}
+                Some(holder) => {
+                    return Err(refused(format!(
+                        "{}'s world list names the {key}, which {} holds",
+                        said(realm.id()),
+                        said(holder)
+                    )))
+                }
+                None => {
+                    return Err(refused(format!(
+                        "{}'s world list names the {key}, but {} holds no {key}",
+                        said(realm.id()),
+                        said(realm.id())
+                    )))
+                }
+            }
+        }
+    }
     Ok(())
+}
+
+/// The key of every `.ttl` file in `dir` whose name is a key; none for a directory that is not
+/// there.
+fn keys_in(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut keys: Vec<String> = entries
+        .filter_map(|entry| entry.ok())
+        .filter_map(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_suffix(".ttl"))
+                .filter(|key| is_key(key))
+                .map(str::to_string)
+        })
+        .collect();
+    keys.sort();
+    keys
 }

@@ -78,6 +78,14 @@ fn served(
     summary: &'static str,
 ) -> FnEndpoint {
     FnEndpoint::new(name, move |inv| {
+        // Sealed: what ships with the crate is only read. A write is refused, never answered
+        // as a read, so it is not reported as done.
+        if !matches!(inv.request.verb, Verb::Source | Verb::Exists | Verb::Meta) {
+            return Err(Error::Unsupported {
+                verb: Some(inv.request.verb),
+                detail: format!("a stored {key} is only read here: it ships with the game"),
+            });
+        }
         let wanted = inv.bindings.get(key).unwrap_or_default();
         let (_, body) = table
             .iter()
