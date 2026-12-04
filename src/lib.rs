@@ -520,6 +520,12 @@ pub fn realm_space(realm: &Realm) -> Result<Arc<dyn Space>, DeclarationError> {
         .bind(
             template("urn:file:carries/{path}"),
             ikigai_fs::FileEndpoint::new(realm.base().join("carries")).cacheable(),
+        )
+        // The directory itself, so its listing (every carries atom there is) can be read:
+        // the held check asks whether any character carries a thing (`holding::atoms`).
+        .bind(
+            Directory("carries"),
+            ikigai_fs::FileEndpoint::new(realm.base()),
         );
     let atoms: Arc<dyn Space> = Arc::new(ikigai_fs::cacheable_space(realm.root()));
     let inner = Fallback::new(vec![
@@ -532,6 +538,28 @@ pub fn realm_space(realm: &Realm) -> Result<Arc<dyn Space>, DeclarationError> {
         NAMESPACE,
         Arc::new(Level::new(level_iri(realm), Arc::new(inner))),
     )))
+}
+
+/// One directory beside `realm/`, named by itself: `urn:file:carries` is the directory
+/// `carries/`, whose listing names every carries atom there is. The template
+/// `urn:file:carries/{path}` cannot name it (a template's capture is never empty), and the
+/// realm's own `urn:file:{path}` would look for it under the realm's directory, where it is
+/// not. It matches that one name and binds `path` to the directory's, for a file endpoint at
+/// the base. Code, because no grammar in core binds a fixed value to a name it matches.
+struct Directory(&'static str);
+
+impl ikigai_core::Grammar for Directory {
+    fn match_iri(&self, iri: &Iri) -> Option<ikigai_core::Bindings> {
+        (iri.as_str().strip_prefix("urn:file:") == Some(self.0)).then(|| {
+            let mut bindings = ikigai_core::Bindings::new();
+            bindings.insert("path", self.0);
+            bindings
+        })
+    }
+
+    fn pattern(&self) -> String {
+        format!("urn:file:{}", self.0)
+    }
 }
 
 /// The published modules the realm composes with, at their conventional names:

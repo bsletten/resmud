@@ -439,3 +439,103 @@ fn a_character_a_verb_creates_is_written_outside_every_realm() {
     assert!(!w.root().join("character/bob.ttl").exists());
     assert!(!w.root().join("carries/bob.ttl").exists());
 }
+
+/// A verb that puts one thing it is run on in two rooms at once.
+const SCATTER: &str = r#"(graph
+  (prefix (rms "https://iriref.org/resmud/space#"))
+  ((iri "urn:resmud:room:id:kitchen") rms:contains (iri "urn:resmud:argument:name:target"))
+  ((iri "urn:resmud:room:id:garden") rms:contains (iri "urn:resmud:argument:name:target")))"#;
+
+#[test]
+fn a_verb_cannot_place_one_thing_in_two_places() {
+    let w = World::new();
+    // A pebble no one holds yet, so nothing but the plan itself places it.
+    std::fs::write(
+        w.root().join("thing/pebble.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <urn:resmud:thing:id:pebble> a rm:Item ; rdfs:label \"pebble\" ;\n    \
+         rm:description \"A smooth grey pebble.\" .\n",
+    )
+    .unwrap();
+    w.publish("scatter", SCATTER);
+    let before = holdings(&w);
+    let refused = w.play("sink urn:resmud:verb:id:scatter pebble");
+    assert!(
+        is(&refused, |e| matches!(e, Error::Conflict(_))),
+        "{refused:?}"
+    );
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert!(resmud::is_plain(&said), "{said}");
+    assert_eq!(
+        said,
+        "The verb scatter would put the pebble in two places, so it does not run."
+    );
+    assert_eq!(holdings(&w), before, "a refused verb writes nothing");
+}
+
+#[test]
+fn a_verb_that_creates_a_thing_cannot_place_it_twice() {
+    let w = World::new();
+    w.publish(
+        "forge-twice",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rms "https://iriref.org/resmud/space#")
+          (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:thing:id:coin") a rm:Item)
+  ((iri "urn:resmud:thing:id:coin") rdfs:label "coin")
+  ((iri "urn:resmud:thing:id:coin") rm:description "A bent copper coin.")
+  ((iri "urn:resmud:room:id:kitchen") rms:contains (iri "urn:resmud:thing:id:coin"))
+  ((iri "urn:resmud:room:id:garden") rms:contains (iri "urn:resmud:thing:id:coin")))"#,
+    );
+    let before = holdings(&w);
+    let refused = w.play("sink urn:resmud:verb:id:forge-twice");
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert_eq!(
+        said,
+        "The verb forge-twice would put the coin in two places, so it does not run."
+    );
+    assert_eq!(holdings(&w), before, "a refused verb writes nothing");
+    assert!(!w.root().join("thing/coin.ttl").exists());
+}
+
+#[test]
+fn a_verb_cannot_place_a_thing_a_character_the_world_does_not_list_carries() {
+    let w = World::new();
+    // Bob, written by hand: his atoms are there, but the world's list does not name them.
+    std::fs::write(
+        w.path("character/bob.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+         @prefix rms: <https://iriref.org/resmud/space#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <urn:resmud:character:id:bob> a rm:Character ; rdfs:label \"Bob\" ;\n    \
+         rm:description \"A cook.\" .\n\
+         <urn:resmud:room:id:kitchen> rms:contains <urn:resmud:character:id:bob> .\n",
+    )
+    .unwrap();
+    std::fs::write(
+        w.path("carries/bob.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n",
+    )
+    .unwrap();
+    assert!(!w.file("world.txt").contains("bob"));
+    let bob = resmud::player(&w.realm, "bob");
+    assert_eq!(
+        w.play_as(
+            "sink urn:resmud:verb:name:take lamp",
+            &bob,
+            resmud::corridor("bob")
+        )
+        .unwrap(),
+        "You take the lamp."
+    );
+    w.publish("stash", STASH);
+    let garden = w.file("content/garden.ttl");
+    let refused = w.play("sink urn:resmud:verb:id:stash");
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert_eq!(said, STASH_REFUSED);
+    assert_eq!(w.file("content/garden.ttl"), garden);
+    assert!(w
+        .file("carries/bob.ttl")
+        .contains("urn:resmud:thing:id:lamp"));
+}

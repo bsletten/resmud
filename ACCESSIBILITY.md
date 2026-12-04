@@ -106,11 +106,19 @@ What the build now holds, and how:
   `a_failure_between_the_two_writes_leaves_the_thing_in_both_places_and_says_so`). Two players
   taking one thing at once end with exactly one holding it, and the other told why in plain words
   (`two_players_taking_one_thing_at_once_leave_exactly_one_holding_it`); so do four
-  (`many_players_taking_one_thing_at_once_never_leave_a_loser_holding_it`).
-- **A thing is held in one place.** A verb that would place a thing another room contains or
-  another character carries is refused before anything is written, in a sentence that names the
-  thing and the verb and never who holds it, since the player may not see the holder (`The lamp
-  is already somewhere else, so the verb stash does not run.`; `tests/holding.rs`).
+  (`many_players_taking_one_thing_at_once_never_leave_a_loser_holding_it`). One player sending
+  the same take, or the same drop, twice at once ends with the thing in one place, and a refusal
+  says the move had nothing left to do (`You already carry the lamp.`;
+  `one_player_moving_one_thing_twice_at_once_never_loses_it`).
+- **A verb does not place a thing someone holds.** A verb that would place a thing another room
+  contains or another character carries is refused before anything is written, in a sentence
+  that names the thing and the verb and never who holds it, since the player may not see the
+  holder (`The lamp is already somewhere else, so the verb stash does not run.`;
+  `tests/holding.rs`). So is a verb that would put one thing in two places itself (`The verb
+  scatter would put the pebble in two places, so it does not run.`). What this does not yet
+  cover: two verbs run at the same moment can each place one thing, one in each place, because
+  the check and the write are not one step. That gap is an open decision in
+  [the design](docs/design/smallest-playable.md#open-decision-one-claim-per-thing).
 - **A character is changed only by its own player, and told so.** A verb that would rewrite,
   move or hand a thing to a character that exists is refused, unless it runs for that
   character's own player, in a sentence that names the verb and the character and says who may
@@ -213,3 +221,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-03 | A player who loses a race for a thing never keeps it, and is never told the thing is in two places when it is not (bsletten/resmud#19). |
 | 2026-12-03 | A verb that would place a thing someone already holds is refused, naming the thing and never the holder: `The lamp is already somewhere else, so the verb stash does not run.` |
 | 2026-12-03 | A character's atoms live beside `realm/`, outside every realm, and a verb that would change a character that exists is refused unless it runs for that character's own player: `The verb rename would rewrite bob's character, and only bob's own player may change it once it exists.` |
+| 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |
