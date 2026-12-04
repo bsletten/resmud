@@ -67,8 +67,8 @@ fn a_traveler_crosses_from_the_forge_to_the_grove_with_her_own_character_and_wha
         "A quiet glade ringed by birches. The light is green and moves with the leaves.\n\
          Nothing here can be taken.\n\
          Exits: south, west.\n\
-         You carry the blaster. A blaster of blued steel, warm to the touch, humming faintly. \
-         You carry the lamp. A brass lamp, dull with age."
+         You carry the lamp. A brass lamp, dull with age. \
+         You carry the wand. A wand of pale wood that throws searing light."
     );
     let after = h.snapshot();
     only_alice_changed(&before, &after);
@@ -120,10 +120,10 @@ fn a_traveler_walks_from_the_forge_to_the_garden_and_back_keeping_what_she_carri
         h.play("sink urn:resmud:verb:name:go north").unwrap(),
         "You go north, to the glade."
     );
-    assert_eq!(inventory(&h), BOTH);
+    assert_eq!(inventory(&h), GLADE);
     assert_eq!(
         h.play("sink urn:resmud:verb:name:go west").unwrap(),
-        "You go west, to the garden. The blaster stays behind in the grove."
+        "You go west, to the garden. The wand stays behind in the grove."
     );
     assert_eq!(
         h.play("source urn:resmud:character:id:alice:place")
@@ -170,7 +170,7 @@ fn a_traveler_walks_from_the_forge_to_the_garden_and_back_keeping_what_she_carri
         h.play("sink urn:resmud:verb:name:go east").unwrap(),
         "You go east, to the glade."
     );
-    assert_eq!(inventory(&h), BOTH);
+    assert_eq!(inventory(&h), GLADE);
     let after = h.snapshot();
     only_alice_changed(&before, &after);
     assert_eq!(
@@ -741,8 +741,8 @@ fn two_crossings_by_one_traveler_at_once_never_skip_a_border() {
 }
 
 /// The same race carrying the lamp and the blaster: the garden's customs refuse the blaster,
-/// so the winning west crossing must also say, whole, that it stays behind, and no attempt may
-/// skip saying it. Her carries atom never changes (`only_alice_changed`).
+/// so the winning west crossing must also say, whole, that it stays behind, by the word she saw
+/// in the grove (the wand), and no attempt may skip saying it. Her carries atom never changes (`only_alice_changed`).
 #[test]
 fn two_crossings_carrying_the_blaster_at_once_never_skip_a_border() {
     two_crossings_at_once(
@@ -750,7 +750,7 @@ fn two_crossings_carrying_the_blaster_at_once_never_skip_a_border() {
         [
             (
                 "sink urn:resmud:verb:name:go west",
-                "You go west, to the garden. The blaster stays behind in the grove.",
+                "You go west, to the garden. The wand stays behind in the grove.",
                 "garden",
             ),
             (
@@ -820,4 +820,258 @@ fn a_golem_that_does_no_damage_crosses_into_the_garden() {
             .unwrap(),
         "garden"
     );
+}
+
+// ---- faces (D-02, PLAY-04) ---------------------------------------------------------------
+
+/// What alice carries in the glade, the blaster wearing the grove's face: by label, so the
+/// lamp first.
+const GLADE: &str = "You carry the lamp. A brass lamp, dull with age. You carry the wand. A wand \
+                     of pale wood that throws searing light.";
+
+/// The grove shows the forge's blaster in its own terms (D-02): in the glade, her inventory
+/// and a look at its name read the wand, and the lamp, whose own face the grove has no entry
+/// for, as it is. Nothing is written by a face.
+#[test]
+fn the_grove_shows_the_forges_blaster_as_a_wand() {
+    let h = Host::traveling("glade", &["lamp", "blaster"], |_| {});
+    let before = h.snapshot();
+    assert_eq!(inventory(&h), GLADE);
+    let look = h.play("source urn:resmud:look").unwrap();
+    assert!(look.ends_with(&format!("\n{GLADE}")), "{look}");
+    assert_eq!(
+        h.play("source urn:resmud:look:name:blaster").unwrap(),
+        "A wand of pale wood that throws searing light."
+    );
+    assert_eq!(before, h.snapshot(), "a face wrote something");
+    // Q9, a known limitation (ACCESSIBILITY.md): the face renames the blaster, but the words
+    // still take its own name.
+    assert_eq!(
+        said(&h.play("sink urn:resmud:verb:name:drop wand")),
+        "You do not carry the wand: look to see what you carry."
+    );
+    assert_eq!(before, h.snapshot(), "a refused drop wrote something");
+}
+
+/// At home a thing is shown as it is: in the smithy the blaster is the blaster.
+#[test]
+fn a_thing_at_home_is_shown_as_it_is() {
+    let h = Host::travel();
+    assert_eq!(inventory(&h), BOTH);
+    assert_eq!(
+        h.play("source urn:resmud:look:name:blaster").unwrap(),
+        "A blaster of blued steel, warm to the touch, humming faintly."
+    );
+}
+
+/// A forge thing that is no weapon: tongs, which every realm admits.
+const TONGS: &str = "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+                     @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                     <urn:resmud:thing:id:tongs> a rm:Item ;\n    \
+                     rdfs:label \"tongs\" ;\n    \
+                     rm:description \"Smith's tongs, black with soot.\" .\n";
+
+/// One face entry for `rm:Item` in realm `realm`'s face, shown as `label` with `description`.
+fn item_entry(realm: &str, label: &str, description: &str) -> String {
+    format!(
+        "\n<urn:resmud:realm:id:{realm}:face:entry:id:item>\n    \
+         <urn:resmud:term:name:shows> <https://iriref.org/resmud/core#Item> ;\n    \
+         <http://www.w3.org/2000/01/rdf-schema#label> \"{label}\" ;\n    \
+         <https://iriref.org/resmud/core#description> \"{description}\" .\n"
+    )
+}
+
+/// Append `turtle` to the copy of realm `realm`'s face.
+fn add_to_face(base: &std::path::Path, realm: &str, turtle: &str) {
+    let path = base.join(format!("realm/{realm}/face.ttl"));
+    let mut face = std::fs::read_to_string(&path).unwrap();
+    face.push_str(turtle);
+    std::fs::write(path, face).unwrap();
+}
+
+/// The forge's tongs, in its directory and its world list, and an `rm:Item` entry in the first
+/// realm's face and another in the grove's.
+fn tongs_and_item_faces(base: &std::path::Path) {
+    std::fs::write(base.join("realm/forge/thing/tongs.ttl"), TONGS).unwrap();
+    let list = base.join("realm/forge/world.txt");
+    let mut world = std::fs::read_to_string(&list).unwrap();
+    world.push_str("urn:resmud:thing:id:tongs\n");
+    std::fs::write(list, world).unwrap();
+    add_to_face(
+        base,
+        "first",
+        &item_entry(
+            "first",
+            "keepsake",
+            "A keepsake from far away, its use forgotten here.",
+        ),
+    );
+    add_to_face(
+        base,
+        "grove",
+        &item_entry(
+            "grove",
+            "seed pod",
+            "A dry seed pod that rattles when shaken.",
+        ),
+    );
+}
+
+/// The tongs as the first realm's default face shows an item from elsewhere.
+const KEEPSAKE: &str = "You carry the keepsake. A keepsake from far away, its use forgotten here.";
+
+/// PLAY-04 (D-02): no portal joins the forge and the first realm, and the forge's tongs, which
+/// alice carries from the smithy through the grove into the garden, wear the first realm's
+/// default face there: its entry for the most specific core class the tongs' closure there
+/// gives them, never the grove's, though she came through the grove. The lamp, at home in the
+/// garden, is shown as it is.
+#[test]
+fn a_thing_with_no_portal_between_its_home_and_the_realm_shown_in_wears_that_realms_default_face() {
+    let h = Host::traveling("smithy", &["lamp", "tongs"], tongs_and_item_faces);
+    assert_eq!(
+        inventory(&h),
+        "You carry the lamp. A brass lamp, dull with age. You carry the tongs. Smith's tongs, \
+         black with soot."
+    );
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:go north").unwrap(),
+        "You go north, to the glade."
+    );
+    // In the grove both are from elsewhere, and both wear the grove's word for an item.
+    assert_eq!(
+        inventory(&h),
+        "You carry the seed pod. A dry seed pod that rattles when shaken. You carry the seed \
+         pod. A dry seed pod that rattles when shaken."
+    );
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:go west").unwrap(),
+        "You go west, to the garden."
+    );
+    let garden = format!("You carry the lamp. A brass lamp, dull with age. {KEEPSAKE}");
+    assert_eq!(inventory(&h), garden);
+    assert!(!inventory(&h).contains("seed pod"));
+    assert_eq!(
+        h.play("source urn:resmud:look:name:tongs").unwrap(),
+        "A keepsake from far away, its use forgotten here."
+    );
+}
+
+/// D-02, D-06: a face is computed from the thing's closure in the realm showing it and that
+/// realm's face atom, never from another face. The tongs' face in the garden is the same,
+/// byte for byte, whether alice carried them there through the grove or the world began with
+/// her in the garden carrying them.
+#[test]
+fn a_face_is_never_computed_from_another_face() {
+    let face = |h: &Host| {
+        h.play("source urn:resmud:realm:id:first:face:thing:id:tongs")
+            .unwrap()
+    };
+    let walked = Host::traveling("smithy", &["tongs"], tongs_and_item_faces);
+    for bearing in ["north", "west"] {
+        walked
+            .play(&format!("sink urn:resmud:verb:name:go {bearing}"))
+            .unwrap();
+    }
+    // In the grove it was the seed pod; that is nowhere in its face in the garden.
+    let placed = Host::traveling("garden", &["tongs"], tongs_and_item_faces);
+    assert_eq!(face(&walked), face(&placed));
+    assert!(face(&walked).contains("\"keepsake\""), "{}", face(&walked));
+    assert!(!face(&walked).contains("seed pod"), "{}", face(&walked));
+    assert_eq!(inventory(&walked), KEEPSAKE);
+    assert_eq!(inventory(&placed), KEEPSAKE);
+}
+
+/// D-06: customs read the closure, never a face. With a grove face that shows a ranged
+/// weapon as a harmless feather, the blaster is a feather in the glade, and still stays behind
+/// at the garden, said by the word she saw in the grove (Q10).
+#[test]
+fn customs_read_the_hub_never_a_face() {
+    let h = Host::traveling("glade", &["lamp", "blaster"], |base| {
+        std::fs::write(
+            base.join("realm/grove/face.ttl"),
+            "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+             @prefix rml:  <urn:resmud:term:name:> .\n\
+             @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+             <urn:resmud:realm:id:grove:face:entry:id:ranged-weapon>\n    \
+             rml:shows rm:RangedWeapon ;\n    \
+             rdfs:label \"feather\" ;\n    \
+             rm:description \"A grey feather, soft as breath.\" .\n",
+        )
+        .unwrap();
+    });
+    assert_eq!(
+        inventory(&h),
+        "You carry the feather. A grey feather, soft as breath. You carry the lamp. A brass \
+         lamp, dull with age."
+    );
+    let before = h.snapshot();
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:go west").unwrap(),
+        "You go west, to the garden. The feather stays behind in the grove."
+    );
+    only_alice_changed(&before, &h.snapshot());
+    assert_eq!(
+        inventory(&h),
+        "You carry the lamp. A brass lamp, dull with age."
+    );
+}
+
+/// T-04-28: an entry that would show a thing without words a player can read is never used,
+/// and the thing is shown as it is: an entry with no description, one with no label, and one
+/// whose description is not text.
+#[test]
+fn a_face_entry_without_words_is_never_used() {
+    for words in [
+        "rdfs:label \"wand\"",
+        "rm:description \"A wand of pale wood.\"",
+        "rdfs:label \"wand\" ;\n    rm:description 42",
+        "rdfs:label \"\" ;\n    rm:description \"A wand of pale wood.\"",
+    ] {
+        let h = Host::traveling("glade", &["lamp", "blaster"], |base| {
+            std::fs::write(
+                base.join("realm/grove/face.ttl"),
+                format!(
+                    "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+                     @prefix rml:  <urn:resmud:term:name:> .\n\
+                     @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                     <urn:resmud:realm:id:grove:face:entry:id:ranged-weapon>\n    \
+                     rml:shows rm:RangedWeapon ;\n    {words} .\n"
+                ),
+            )
+            .unwrap();
+        });
+        assert_eq!(inventory(&h), BOTH, "{words}");
+        assert_eq!(
+            h.play("source urn:resmud:look:name:blaster").unwrap(),
+            "A blaster of blued steel, warm to the touch, humming faintly.",
+            "{words}"
+        );
+    }
+}
+
+/// T-04-29: a realm's face is legislation, not play. A verb whose plan writes the grove's face
+/// is refused before anything is written, and a raw sink to the first realm's face is refused.
+#[test]
+fn a_realms_face_cannot_be_written_from_play() {
+    let w = World::new();
+    let original = w.file("face.ttl");
+    w.publish(
+        "deface",
+        r#"(graph
+  (prefix (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:realm:id:grove:face") rdfs:label "mine"))"#,
+    );
+    let refused = w.play("sink urn:resmud:verb:id:deface lamp");
+    assert!(
+        matches!(refused, Err(resmud::ikigai_core::Error::Denied(_))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        said(&refused),
+        "The verb deface would change the realm itself, and no verb may change the realm, its rules or its authors: that is legislation, not play."
+    );
+    let raw = w.play("sink urn:resmud:realm:id:first:face mine");
+    assert!(raw.is_err(), "{raw:?}");
+    said(&raw);
+    assert_eq!(w.file("face.ttl"), original);
 }
