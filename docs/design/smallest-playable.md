@@ -212,11 +212,17 @@ Building it showed the first design was wrong, or silent, in six places:
   and the sample author's grant does. A plan only ADDS to a contents or carries atom; taking a
   thing out of a room stays the moves' job. And it adds only a thing no one else holds: before
   any write, the stored `held` query (`urn:resmud:query:id:held`, built on `holds`) reads the
-  plan and every other atom of where things are the world lists, and a plan that places a thing
-  another room contains or another character carries is refused as Conflict ("The lamp is already
-  somewhere else, so the verb stash does not run."), naming the thing and the verb, never the
-  holder, whom the player may not see. Placing a thing where it already is runs, and a thing the
-  same plan creates is held nowhere yet (`tests/holding.rs`). The runner writes a created thing
+  plan and every other atom of where things are, listed from the realm's `content/` and
+  `carries/` directories rather than the world's list (which a character written by hand is
+  missing from), and a plan that places a thing another room contains or another character
+  carries is refused as Conflict ("The lamp is already somewhere else, so the verb stash does not
+  run."), naming the thing and the verb, never the holder, whom the player may not see. A plan
+  that places one thing with two holders is refused the same way ("The verb scatter would put the
+  pebble in two places, so it does not run."), even a thing the plan creates. Placing a thing
+  where it already is runs, and a thing the same plan creates and places once is held nowhere yet
+  (`tests/holding.rs`). The check reads before the runner writes, so it does not stop two verbs
+  run at the same moment: see [Open decision: one claim per
+  thing](#open-decision-one-claim-per-thing). The runner writes a created thing
   before the atom that places it, so a failure between them leaves a thing nowhere, never a room
   listing a thing that does not exist (`tests/play.rs`,
   `a_verb_can_create_a_thing_and_place_it_here`).
@@ -396,10 +402,18 @@ transaction. So:
   each time. In practice both players' first writes land and one loses the second, so the test
   goes through the lost-race path every round.
 - **A lost race ends holding nothing.** A move that does not take the thing out of its source
-  gives it back: whether someone else moved it first or the source kept changing, the edge takes
-  the thing back out of the destination by an `if-match` write alone, never skipped on a read
-  saying it is not there (removing a thing an atom does not list rewrites the atom as it was), and
-  refuses the move. Only a write that truly failed leaves the thing in two places and says so.
+  gives back what it added: whether someone else moved it first or the source kept changing, the
+  edge takes the thing back out of the destination by an `if-match` write alone, never skipped on
+  a read saying it is not there (removing a thing an atom does not list rewrites the atom as it
+  was), and refuses the move. It gives back only what its own write added (`put` says whether
+  the version it wrote over already listed the thing), and only while the thing is listed
+  somewhere else too (the stored `elsewhere` query, over every atom of where things are): when
+  one player sends the same take twice at once, both write the lamp into one carries atom, one
+  takes it out of the room and finishes, and the other giving it back would leave it nowhere.
+  That move is refused as one with nothing left to do ("You already carry the lamp.";
+  `tests/move.rs`, `one_player_moving_one_thing_twice_at_once_never_loses_it`). Only a write
+  that truly failed, or a move that could not read whether the thing is elsewhere, leaves the
+  thing in two places and says so.
   The race this closes (issue #19): reading the source's version ended in `Conflict` when the
   winner had just replaced the file and the kernel had not yet cut `ikigai-fs`'s cached read of
   it, and the loser was told "two places" and kept the lamp the winner had. A version read that
@@ -410,7 +424,11 @@ transaction. So:
   stale (two kernels on one realm directory, which the design does not do) fails every `if-match`
   and refuses the move after four attempts, rather than writing over that process's change.
   Two verbs placing the same unheld thing at the same moment can both land, one in each place,
-  because the runner's `held` check and its write are not one step.
+  because the runner's `held` check and its write are not one step; a verb racing a move has the
+  same window. This is an [open decision](#open-decision-one-claim-per-thing). Each judgment
+  also trusts that an atom's composition, read after its version, is no older than that version;
+  one older would pass the `if-match` with content built from before it. That is read from
+  `ikigai-fs`'s docs and not reproduced.
   A store with transactions (`ikigai-store`, once it is on core 0.3) would make the move one write.
 - **Creating a holding atom is not compared.** The first move into a room or character with no
   holding atom writes the file without `if-match`, since there is no version to name. `ikigai-fs`
@@ -419,6 +437,38 @@ transaction. So:
   the write replaces it, and a thing that writer placed is lost. `ikigai-fs` 0.4.1 has no
   create-only condition (an `if-none-match`), which would close that window. The game itself
   creates a holding atom with every room and character, so only a realm missing one meets it.
+
+## Open decision: one claim per thing
+
+**Open, for Brian (phase 3 review, CR-02).** A thing is in one place only as far as the writes
+that place it can be ordered, and today they cannot all be. The moves are ordered by `if-match`
+on the two atoms they write, and a lost race gives back what it put. A verb is checked by the
+`held` query and then written, and the check and the write are not one step: two verbs run at
+the same moment each read the other's atom before the other writes it, both pass, and both
+write, one placing the pebble in the kitchen and one in the garden. A review probe did this in
+30 rounds of 30. A verb racing a move has the same window, read from the code and not
+reproduced. EXIT-03 ("a thing can never be held twice") is partial until this is decided.
+
+**Why `if-match` on one file cannot close it.** `ikigai-fs` compares a Sink's `if-match` with the
+one file it writes, under a lock on that file's directory. The two placements write two
+different files (`content/kitchen.ttl`, `content/garden.ttl`), so each compare passes against a
+file the other never touched. No write here names both files, and there is no transaction over
+two. Writing, then checking again and giving back (the moves' pattern) narrows the window
+without closing it: between a verb's write and its give-back the thing is listed twice, a move in
+that moment can carry the second copy off where the give-back no longer finds it, and two verbs
+that each see the other both give back, so neither runs.
+
+**Proposed (not built): a claim atom per thing**, `urn:resmud:thing:id:{thing}:holder`, the file
+`holder/{thing}.ttl`, saying which atom of where things are holds the thing. Every placement,
+by a move or a verb, first wins the claim: it reads the claim's version and rewrites it with
+`if-match` (or creates it with `if-none-match=*` for a thing no one has claimed), and only then
+writes the holding atom. Two placements of one thing then write ONE file, so exactly one wins
+and the other is refused as Conflict before it places anything. A move would rewrite the claim
+from its source to its destination the same way. The costs: every move and every placing verb
+writes one more atom; the claim and the holding atom can disagree after a failure between their
+writes, so one of them has to be named the truth and the other repaired from it; and a realm
+written by hand needs its claims made once. The decision is whether to build it, or to accept the
+window until a store with transactions (`ikigai-store` on core 0.3) makes a placement one write.
 
 ## Decided: option 1, a contents atom per room
 
