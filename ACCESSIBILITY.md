@@ -31,9 +31,11 @@ emits, as `text/plain; charset=utf-8`:
 - **A move that did not go as asked**: a take or a drop writes two files, so it can lose a race
   or stop halfway, and either is said in a sentence. A player who loses a race for a thing is
   told so (`Someone else took the lamp first: look to see what is in the kitchen.`) and holds
-  nothing. A move that stopped between its two writes says where the thing is now and the word
-  that puts it right (`The move did not finish: the lamp is in two places now, with you and in
-  the kitchen; drop it to put it right.`).
+  nothing; so does one refused because the room kept changing (`Everything in the kitchen kept
+  changing while you moved the lamp, so nothing moved: try again.`). A move that stopped between
+  its two writes says where the thing is now and the word that puts it right (`The move did not
+  finish: the lamp is in two places now, with you and in the kitchen; drop it to put it
+  right.`), and only a write that truly failed says it.
 - **Refusals**: one sentence in plain words saying what is wrong and, where it can, what to do
   instead (`There is no exit north from the kitchen: look to see the exits.`). A door shows a
   player `resmud::refusal(&error)`, never the error itself (see the rules below).
@@ -102,7 +104,8 @@ What the build now holds, and how:
   nowhere, and the sentence says so and names the move that mends it (`tests/move.rs`,
   `a_failure_between_the_two_writes_leaves_the_thing_in_both_places_and_says_so`). Two players
   taking one thing at once end with exactly one holding it, and the other told why in plain words
-  (`two_players_taking_one_thing_at_once_leave_exactly_one_holding_it`).
+  (`two_players_taking_one_thing_at_once_leave_exactly_one_holding_it`); so do four
+  (`many_players_taking_one_thing_at_once_never_leave_a_loser_holding_it`).
 - **A room and an inventory list their things in one order, every time.** The contents line and
   the inventory line each list their things by label, and two things with the same label by their
   names, so a screen-reader user hears the same room the same way on every look, whatever order
@@ -197,3 +200,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-11-08 | A room's things and an inventory are listed by label, then by name, the same way every time; the limitation that they were in no promised order is gone (resmud#58). |
 | 2026-11-08 | A raw `source`, `sink` or `exists` line at the door reaches only what a player's corridor exposes, and refuses a name out of sight as `look` does; the limitation that the REPL's grammar read past `look` is gone (resmud#63). |
 | 2026-11-21 | A room's exits are listed by bearing, then by name, the same way every time (resmud#60). |
+| 2026-12-03 | A player who loses a race for a thing never keeps it, and is never told the thing is in two places when it is not (bsletten/resmud#19). |

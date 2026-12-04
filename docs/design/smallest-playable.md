@@ -382,6 +382,16 @@ transaction. So:
   taking one lamp at once, on two threads, for a dozen rounds, and checks that exactly one holds it
   each time. In practice both players' first writes land and one loses the second, so the test
   goes through the lost-race path every round.
+- **A lost race ends holding nothing.** A move that does not take the thing out of its source
+  gives it back: whether someone else moved it first or the source kept changing, the edge takes
+  the thing back out of the destination by an `if-match` write alone, never skipped on a read
+  saying it is not there (removing a thing an atom does not list rewrites the atom as it was), and
+  refuses the move. Only a write that truly failed leaves the thing in two places and says so.
+  The race this closes (issue #19): reading the source's version ended in `Conflict` when the
+  winner had just replaced the file and the kernel had not yet cut `ikigai-fs`'s cached read of
+  it, and the loser was told "two places" and kept the lamp the winner had. A version read that
+  ends in `Conflict` is now read again, and a move it still stops is refused as one that kept
+  changing. `tests/move.rs` runs four players at once for 32 rounds as well.
 - **What is left.** While a move is in flight the thing is briefly listed in both places, so a look
   in that moment sees it twice. A version read from a cache that another process's write made
   stale (two kernels on one realm directory, which the design does not do) fails every `if-match`

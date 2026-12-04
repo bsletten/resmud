@@ -26,10 +26,23 @@
 //!    `ikigai-fs` (0.4.1) checks under a lock and refuses with `Conflict` when the file has
 //!    changed since. A destination that changed is read again and the move retried, a few
 //!    times; nothing has been written yet. A source that changed is read again too, and if the
-//!    thing is still there it is removed from the new version. If it is not, someone else moved
-//!    it first: the thing is taken back out of the destination, and the move is refused as
-//!    a lost race.
-//! 3. A destination the realm keeps no file for yet (a room with no contents atom, read as
+//!    thing is still there it is removed from the new version.
+//! 3. A move that does not take the thing out of its source gives it back. If the source no
+//!    longer holds it, someone else moved it first; if the source kept changing, nothing was
+//!    taken out of it. Either way the thing is taken back out of the destination and the move
+//!    is refused, as a lost race or as an atom that kept changing, so a refused move changes
+//!    nothing. The take-back is judged by its `if-match` write alone, never skipped on a read
+//!    saying the destination does not hold the thing: removing a thing an atom does not list
+//!    writes the atom as it was, which is harmless, and a wrong read would leave the thing in
+//!    two places. Only a write that truly failed (anything but a `Conflict`, which changes
+//!    nothing) leaves the thing in two places, and the player is told so (bsletten/resmud#19:
+//!    a loser whose read of the source ended in a `Conflict` was told "two places" and kept
+//!    the thing, though the winner had it).
+//! 4. Reading a file's version can itself end in `Conflict`. `ikigai-fs` keeps a cached read
+//!    of a file, and a read of it ends in `Conflict` ("changed while read") when another
+//!    writer replaced the file and the kernel has not yet cut that cached read, which it does
+//!    only once that write returns. Such a read is read again, a few times.
+//! 5. A destination the realm keeps no file for yet (a room with no contents atom, read as
 //!    empty) is created by the move, with no `if-match`, since there is no version to name.
 //!    A file that appears while that write is in flight is read again; one created by another
 //!    writer between the read and the write is replaced, because `ikigai-fs` 0.4.1 has no
@@ -45,7 +58,7 @@
 //! | `take` a thing that is not here, or does not exist | `Conflict` |
 //! | `drop` a thing the actor does not carry | `Conflict` |
 //! | `take`/`drop` that loses a race for the thing, or for an atom that kept changing | `Conflict` |
-//! | `take`/`drop` whose second write failed: the thing is in two places | `Conflict` |
+//! | `take`/`drop` whose second write, or whose take-back, failed: the thing is in two places | `Conflict` |
 //!
 //! Every refusal names things by the word a player sees (`the lamp`, `the kitchen`), never
 //! by IRI; a door shows a player [`crate::refusal`] of it.
@@ -232,16 +245,27 @@ async fn holds(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<bool> 
 /// write carries. It is the id of the bytes alone, which `ikigai-fs` accepts whatever media
 /// type it reads the file as. `None` when the realm keeps no file for it yet: an atom of
 /// where things are holds nothing, and the next write creates it.
+///
+/// A read that ends in `Conflict` is read again, a few times: `ikigai-fs` ends a read of its
+/// cached file in `Conflict` when another writer replaced the file and the kernel has not yet
+/// cut that cached read, which it does once that write returns (bsletten/resmud#19). After
+/// that it is `Conflict`, and nothing was written.
 pub(crate) async fn version(inv: &Invocation<'_>, file: &str) -> Result<Option<String>> {
-    match inv.source(&iri(file)).await {
-        Ok(answer) => Ok(Some(
-            Representation::new(ReprType::new("application/octet-stream"), answer.bytes)
-                .content_id()
-                .to_string(),
-        )),
-        Err(Error::NotFound(_)) => Ok(None),
-        Err(e) => Err(e),
+    for _ in 0..ATTEMPTS {
+        match inv.source(&iri(file)).await {
+            Ok(answer) => {
+                return Ok(Some(
+                    Representation::new(ReprType::new("application/octet-stream"), answer.bytes)
+                        .content_id()
+                        .to_string(),
+                ))
+            }
+            Err(Error::NotFound(_)) => return Ok(None),
+            Err(Error::Conflict(_)) => continue,
+            Err(e) => return Err(e),
+        }
     }
+    Err(Error::Conflict("it kept changing while it was read".into()))
 }
 
 /// Rewrite `at` by the stored CONSTRUCT `query` (`put` or `remove`) with `thing`, and write
@@ -269,7 +293,10 @@ async fn rewrite(
 /// been written when this fails.
 async fn put(inv: &Invocation<'_>, at: &Holding, thing: &str, key: &str) -> Result<()> {
     for _ in 0..ATTEMPTS {
-        let id = version(inv, &at.file).await?;
+        let id = match version(inv, &at.file).await {
+            Err(Error::Conflict(_)) => continue,
+            read => read?,
+        };
         match rewrite(inv, at, "put", thing, id.as_deref()).await {
             Err(Error::Conflict(_)) => continue,
             // Creating the file, which another writer created first: `ikigai-fs` refuses to
@@ -290,7 +317,8 @@ async fn put(inv: &Invocation<'_>, at: &Holding, thing: &str, key: &str) -> Resu
 }
 
 /// Take `thing` out of `at`. `Ok(false)` when it is not there any more (someone else moved
-/// it first); an error when the write failed.
+/// it first); `Conflict` when the atom kept changing, and nothing was written; any other
+/// error when the write failed.
 async fn remove(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<bool> {
     for _ in 0..ATTEMPTS {
         // The version first, then whether the thing is in it: a later version than the one
@@ -306,6 +334,26 @@ async fn remove(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<bool>
             Err(Error::Conflict(_)) => continue,
             Err(e) => return Err(e),
             Ok(()) => return Ok(true),
+        }
+    }
+    Err(Error::Conflict("it kept changing".into()))
+}
+
+/// Take `thing` back out of `at`, which this move has just put it in. Judged by the
+/// `if-match` write alone, never skipped on a read saying `at` does not hold it: removing a
+/// thing an atom does not list writes the atom as it was, which is harmless, and a read that
+/// is wrong would leave the thing in two places.
+async fn take_back(inv: &Invocation<'_>, at: &Holding, thing: &str) -> Result<()> {
+    for _ in 0..ATTEMPTS {
+        let id = match version(inv, &at.file).await {
+            Err(Error::Conflict(_)) => continue,
+            read => read?,
+        };
+        // No file: it holds nothing, so there is nothing to take back.
+        let Some(id) = id else { return Ok(()) };
+        match rewrite(inv, at, "remove", thing, Some(&id)).await {
+            Err(Error::Conflict(_)) => continue,
+            done => return done,
         }
     }
     Err(Error::Conflict("it kept changing".into()))
@@ -332,14 +380,21 @@ async fn shift(
             to.place, from.place
         ))
     };
-    match remove(inv, from, &thing).await {
-        Ok(true) => Ok(()),
-        // Someone else moved it first: take it back out of the destination, so a lost race
-        // changes nothing.
-        Ok(false) => match remove(inv, to, &thing).await {
-            Ok(_) => Err(Error::Conflict(lost)),
-            Err(_) => Err(two_places()),
-        },
+    let refused = match remove(inv, from, &thing).await {
+        Ok(true) => return Ok(()),
+        // Someone else moved it first.
+        Ok(false) => lost,
+        // The source kept changing, and nothing was taken out of it (bsletten/resmud#19).
+        Err(Error::Conflict(_)) => format!(
+            "everything {} kept changing while you moved the {key}, so nothing moved: try again",
+            from.place
+        ),
+        // The write failed: the thing is in both places, and the player is told so.
+        Err(_) => return Err(two_places()),
+    };
+    // Either way this move gives the thing back, so a refused move changes nothing.
+    match take_back(inv, to, &thing).await {
+        Ok(()) => Err(Error::Conflict(refused)),
         Err(_) => Err(two_places()),
     }
 }
