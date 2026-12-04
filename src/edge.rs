@@ -16,6 +16,13 @@
 //! it joins, and the kernel's cut of those two files is what makes the views that read them
 //! recompute, and nothing else.
 //!
+//! **Whose atoms.** A character's atom (`character/{c}.ttl`) and what it carries
+//! (`carries/{c}.ttl`) live beside `realm/`, outside every realm (travel decision 1), under
+//! the same names. A move only ever writes the MOVER's own: `go` the mover's character atom,
+//! `take` and `drop` the mover's carries atom, each named from the caller's own principal, so
+//! no move can name another character's atom. That is why the moves need no check of whose
+//! atom it is; the verb runner, which can name anyone's, has one.
+//!
 //! **The two writes.** Files have no transaction, so a failure between the writes must be
 //! visible, never silent:
 //!

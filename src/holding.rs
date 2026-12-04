@@ -1,6 +1,7 @@
 //! The atoms of where things are, by their public names: what a room contains
-//! (`urn:resmud:room:id:{room}:content`, the file `content/{room}.ttl`) and what a character
-//! carries (`urn:resmud:character:id:{character}:carries`, `carries/{character}.ttl`).
+//! (`urn:resmud:room:id:{room}:content`, the file `content/{room}.ttl` in the realm's
+//! directory) and what a character carries (`urn:resmud:character:id:{character}:carries`,
+//! `carries/{character}.ttl`, beside `realm/`, since a character belongs to no realm).
 //!
 //! **Why this is code.** Every other atom is a Source-only view onto its file. These two are
 //! the same view, with one difference: a file that is not there reads as an EMPTY graph, so

@@ -97,36 +97,52 @@ pub const TARGET: &str = "urn:resmud:argument:name:target";
 /// The kinds of atom a move or a verb may rewrite, each the name of the directory its files
 /// live in: a thing, a character and a room (`thing/lamp.ttl`), a room's contents
 /// (`content/kitchen.ttl`, named `urn:resmud:room:id:kitchen:content`) and what a character
-/// carries (`carries/alice.ttl`, named `urn:resmud:character:id:alice:carries`). Everything
-/// under `urn:resmud:realm:` and `urn:resmud:author:` is sealed: changing what may exist, or
-/// who may write, is legislation, not play.
+/// carries (`carries/alice.ttl`, named `urn:resmud:character:id:alice:carries`). A thing's,
+/// a room's and a room's contents' directories are the realm's own; a character's two,
+/// `character/` and `carries/`, sit beside `realm/`, outside every realm, because a character
+/// belongs to no realm (travel decision 1). Everything under `urn:resmud:realm:` and
+/// `urn:resmud:author:` is sealed: changing what may exist, or who may write, is legislation,
+/// not play.
 pub const WRITABLE_KINDS: [&str; 5] = ["thing", "character", "room", "content", "carries"];
 
-/// One hosted realm: its key (`first`), and the directory its atoms live in.
+/// One hosted realm: its key (`first`), the directory that holds every realm and every
+/// character (its base), and the realm's own directory under it.
+///
+/// A base holds `realm/{realm}/` for each realm's atoms, and beside `realm/` the two
+/// directories of what belongs to no realm: `character/`, each character's atom, and
+/// `carries/`, what each character carries (travel decision 1: a character belongs to no
+/// realm, so leaving one is only a change of place). Both must exist: the realm serves them,
+/// and a file mount whose directory is missing serves nothing.
 #[derive(Clone, Debug)]
 pub struct Realm {
     id: String,
+    base: PathBuf,
     root: PathBuf,
 }
 
 impl Realm {
-    /// The realm `id`, whose atoms are the files under `root`.
+    /// The realm `id`, opened at `base`: its atoms are the files under `base/realm/{id}`, and
+    /// the characters' are under `base/character` and `base/carries`.
     ///
     /// ```
-    /// let realm = resmud::Realm::new("first", "/tmp/realm").unwrap();
+    /// let realm = resmud::Realm::new("first", "/tmp/world").unwrap();
     /// assert_eq!(realm.iri(), "urn:resmud:realm:id:first");
-    /// assert!(resmud::Realm::new("First Realm", "/tmp/realm").is_err());
+    /// assert_eq!(realm.root(), std::path::Path::new("/tmp/world/realm/first"));
+    /// assert_eq!(realm.base(), std::path::Path::new("/tmp/world"));
+    /// assert!(resmud::Realm::new("First Realm", "/tmp/world").is_err());
     /// ```
-    pub fn new(id: &str, root: impl Into<PathBuf>) -> ikigai_core::Result<Realm> {
+    pub fn new(id: &str, base: impl Into<PathBuf>) -> ikigai_core::Result<Realm> {
         if !is_key(id) {
             return Err(ikigai_core::Error::InvalidArgument {
                 name: "realm".into(),
                 detail: format!("`{id}` is not a realm key: use lowercase letters, digits and `-`"),
             });
         }
+        let base = base.into();
         Ok(Realm {
             id: id.to_string(),
-            root: root.into(),
+            root: base.join("realm").join(id),
+            base,
         })
     }
 
@@ -135,9 +151,17 @@ impl Realm {
         &self.id
     }
 
-    /// The directory holding the realm's atoms.
+    /// The directory holding the realm's own atoms, `{base}/realm/{realm}`. A character's
+    /// atoms are not here: they belong to no realm, and live beside `realm/` (see
+    /// [`Realm::base`]).
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The directory the realm was opened at: it holds `realm/`, and beside it `character/`
+    /// and `carries/`, the atoms of every character, which belong to no realm.
+    pub fn base(&self) -> &Path {
+        &self.base
     }
 
     /// The realm atom's name, `urn:resmud:realm:id:{realm}`.
@@ -151,15 +175,34 @@ impl Realm {
     }
 
     /// A file-system capability scope for `action` (`read`, `write`) on `rel` under the
-    /// realm's directory (the whole directory when `rel` is empty).
+    /// realm's directory (the whole directory when `rel` is empty). A character's atoms are
+    /// not under it: [`Realm::base_scope`] names them.
     pub fn fs_scope(&self, action: &str, rel: &str) -> String {
-        let root = self.root.to_string_lossy();
-        let root = root.trim_end_matches('/');
-        if rel.is_empty() {
-            format!("urn:cap:fs:{action}:{root}")
-        } else {
-            format!("urn:cap:fs:{action}:{root}/{rel}")
-        }
+        scope(action, &self.root, rel)
+    }
+
+    /// A file-system capability scope for `action` on `rel` under the realm's base, the twin
+    /// of [`Realm::fs_scope`]: `base_scope("write", "character")` is writing every
+    /// character's atom, which lives beside `realm/`.
+    ///
+    /// ```
+    /// let realm = resmud::Realm::new("first", "/tmp/world").unwrap();
+    /// assert_eq!(realm.base_scope("read", "carries"), "urn:cap:fs:read:/tmp/world/carries");
+    /// assert_eq!(realm.fs_scope("read", "thing"), "urn:cap:fs:read:/tmp/world/realm/first/thing");
+    /// ```
+    pub fn base_scope(&self, action: &str, rel: &str) -> String {
+        scope(action, &self.base, rel)
+    }
+}
+
+/// `urn:cap:fs:{action}:{dir}/{rel}`, or the whole of `dir` when `rel` is empty.
+fn scope(action: &str, dir: &Path, rel: &str) -> String {
+    let dir = dir.to_string_lossy();
+    let dir = dir.trim_end_matches('/');
+    if rel.is_empty() {
+        format!("urn:cap:fs:{action}:{dir}")
+    } else {
+        format!("urn:cap:fs:{action}:{dir}/{rel}")
     }
 }
 
@@ -463,10 +506,26 @@ pub fn realm_space(realm: &Realm) -> Result<Arc<dyn Space>, DeclarationError> {
             template("urn:resmud:character:id:{character}:carries"),
             holding::holding("carries", "character"),
         );
+    // A character's atoms belong to no realm (travel decision 1): they live beside `realm/`,
+    // in `character/` and `carries/`, so leaving a realm is only a change of place. They keep
+    // the names the edges, `holding` and the runner have always used for them
+    // (`urn:file:character/{c}.ttl`, `urn:file:carries/{c}.ttl`), each a file mount jailed to
+    // its own directory, tried before the realm's own files. Inside the realm's `Level`, like
+    // those, so no caller outside the realm reaches them by these names.
+    let characters = EndpointSpace::new()
+        .bind(
+            template("urn:file:character/{path}"),
+            ikigai_fs::FileEndpoint::new(realm.base().join("character")).cacheable(),
+        )
+        .bind(
+            template("urn:file:carries/{path}"),
+            ikigai_fs::FileEndpoint::new(realm.base().join("carries")).cacheable(),
+        );
     let atoms: Arc<dyn Space> = Arc::new(ikigai_fs::cacheable_space(realm.root()));
     let inner = Fallback::new(vec![
         Arc::new(holding),
         Arc::new(Alias::new(Arc::new(resource_map(realm)?), Arc::new(code))),
+        Arc::new(characters),
         atoms,
     ]);
     Ok(Arc::new(Mount::new(
@@ -527,20 +586,34 @@ pub fn corridor(character: &str) -> Scope {
 
 /// The capability a player playing `character` in `realm` holds: the principal (the
 /// character's own name), play and verb running, signing (to publish a verb), reading the
-/// realm, and writing the atoms a move or a verb may rewrite. Writing the realm's shapes, its
-/// realm atom and its authors is not in it: no player holds that.
+/// realm and every character's atoms (what a character sees reads who else is here), and
+/// writing the atoms a move or a verb may rewrite. Writing the realm's shapes, its realm atom
+/// and its authors is not in it: no player holds that.
+///
+/// A player may write the whole of `character/` and `carries/`, beside `realm/`, so that a
+/// verb it runs can create a new character there (a verb writes no more than its caller
+/// holds). What keeps it from rewriting another character's existing atoms is not this
+/// capability but the verb runner, which creates such an atom only if it does not exist yet
+/// and rewrites one only for that character's own player; the moves write only the mover's
+/// own.
 pub fn player(realm: &Realm, character: &str) -> Capability {
     let mut scopes = vec![
         CAP_PLAY.to_string(),
         CAP_VERB_RUN.to_string(),
         ikigai_sign::CAP_SIGN.to_string(),
         realm.fs_scope("read", ""),
+        realm.base_scope("read", "character"),
+        realm.base_scope("read", "carries"),
         realm.fs_scope("write", "verb"),
         realm.fs_scope("write", "world.txt"),
     ];
     for kind in WRITABLE_KINDS {
         scopes.push(format!("{CAP_WRITE_PREFIX}{kind}"));
-        scopes.push(realm.fs_scope("write", kind));
+        // A character's two kinds live beside `realm/`; every other kind is the realm's own.
+        scopes.push(match kind {
+            "character" | "carries" => realm.base_scope("write", kind),
+            _ => realm.fs_scope("write", kind),
+        });
     }
     Capability::scoped(scopes)
         .with_principal(&character_iri(character))

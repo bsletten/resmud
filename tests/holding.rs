@@ -18,7 +18,7 @@ use resmud::ikigai_core::{Error, Request, Verb};
 /// The `first` realm with one of its files removed.
 fn without(rel: &str) -> World {
     let w = World::new();
-    std::fs::remove_file(w.root().join(rel)).unwrap();
+    std::fs::remove_file(w.path(rel)).unwrap();
     w
 }
 
@@ -228,9 +228,9 @@ fn a_verb_that_creates_a_character_creates_its_carries_atom() {
   ((iri "urn:resmud:character:id:bob") rm:description "A cook."))"#,
     );
     assert_eq!(w.play("sink urn:resmud:verb:id:hire").unwrap(), "You hire.");
-    assert!(w.root().join("character/bob.ttl").exists());
+    assert!(w.path("character/bob.ttl").exists());
     assert!(
-        w.root().join("carries/bob.ttl").exists(),
+        w.path("carries/bob.ttl").exists(),
         "the new character has a carries atom of its own"
     );
     assert!(w

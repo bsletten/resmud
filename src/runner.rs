@@ -136,7 +136,8 @@ fn atom_of(verb: &str, subject: &str) -> Result<Atom> {
         )));
     }
     // Where things are has atoms of its own: `…:room:id:kitchen:content` is the file
-    // `content/kitchen.ttl`, and `…:character:id:alice:carries` is `carries/alice.ttl`.
+    // `content/kitchen.ttl`, and `…:character:id:alice:carries` is `carries/alice.ttl`,
+    // beside `realm/` with the character's own atom (travel decision 1).
     let parsed = subject
         .strip_prefix("urn:resmud:")
         .and_then(|rest| rest.split_once(":id:"))
@@ -176,15 +177,19 @@ fn kind_said(kind: &str) -> &'static str {
 }
 
 /// The scopes the author's grant tokens license: each token itself, and the file-system
-/// write it stands for under the realm's directory. A new atom joins the world's list, so a
-/// grant to write any kind also covers that list.
+/// write it stands for: under the realm's directory, or for a character's two kinds beside
+/// `realm/`, where a character's atoms live (travel decision 1). A new atom joins the world's
+/// list, so a grant to write any kind also covers that list.
 fn licensed(realm: &Realm, grant: &[String]) -> Vec<String> {
     let mut scopes = Vec::new();
     for token in grant {
         if let Some(kind) = token.strip_prefix(CAP_WRITE_PREFIX) {
             if WRITABLE_KINDS.contains(&kind) {
                 scopes.push(token.clone());
-                scopes.push(realm.fs_scope("write", kind));
+                scopes.push(match kind {
+                    "character" | "carries" => realm.base_scope("write", kind),
+                    _ => realm.fs_scope("write", kind),
+                });
             }
         }
     }
@@ -740,8 +745,8 @@ mod tests {
             scopes,
             [
                 "urn:cap:resmud:write:thing",
-                "urn:cap:fs:write:/r/thing",
-                "urn:cap:fs:write:/r/world.txt",
+                "urn:cap:fs:write:/r/realm/first/thing",
+                "urn:cap:fs:write:/r/realm/first/world.txt",
             ]
         );
         assert!(licensed(&realm, &[]).is_empty());
