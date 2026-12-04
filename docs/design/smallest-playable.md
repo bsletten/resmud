@@ -178,10 +178,19 @@ plays them against the kernel.
   1 description", "can carry at most 1 label", "must have no damage" (for `sh:maxCount 0`), "can't
   be a weapon". A thing is of the class an `sh:not` forbids when it is typed as that class or as a
   class that reaches it through `rdfs:subClassOf*` in the candidate's graphs (the atom and the
-  shapes); a shape still applies to a thing typed directly as its `sh:targetClass`, and the full
-  closure is travel's per-realm entailment, later. The check fails closed: a shape that uses
-  anything else refuses every write, naming it ("the realm's shapes use pattern, which this check
-  can't read yet"), from a second stored query, `assets/query/unsupported.rq`. The runner runs both
+  shapes), and a shape applies to a thing typed as its `sh:targetClass` the same way, so a
+  subclass the shapes declare is held to the class's rules, the description floor included; the
+  full closure is travel's per-realm entailment, later. A thing, character or room whose own
+  triples do not type it as `rm:Item`, `rm:Character` or `rms:Room` (directly or through a
+  subclass) is refused, since no shape would target it ("the ghost is not said to be an item, so
+  the realm's rules cannot check it"). The check fails closed: a shape that uses anything else
+  refuses every write, naming it ("the realm's shapes use pattern, which this check can't read
+  yet"), from a second stored query, `assets/query/unsupported.rq`. So does a construct made of
+  predicates the check reads but placed where it does not reach them: a count on a property shape
+  with its own target, or on a shape with no path; an `sh:not` on a shape with no target; a
+  path of `rms:contains` or `rm:carries`, which no candidate atom can answer, since a holder's
+  type and what it holds are in different atoms; and a count that is not a whole number of zero
+  or more. The runner runs both
   over each candidate atom in a confined corridor that holds only the candidate and the shapes, so
   the check can read nothing else, and joins their lines, because one stored query cannot run
   another. When `ikigai-shacl` moves to core 0.3, the runner calls it instead and the queries go.

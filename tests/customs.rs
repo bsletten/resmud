@@ -367,6 +367,108 @@ unreadable! {
 
 // ---- after the phase 3 review -----------------------------------------------------------
 
+/// `make`: a verb whose plan is `triples`, with the prefixes rm, rms and rdfs.
+fn make(triples: &str) -> String {
+    format!(
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rms "https://iriref.org/resmud/space#")
+          (rdfs "http://www.w3.org/2000/01/rdf-schema#")){triples})"#
+    )
+}
+
+#[test]
+fn a_subclass_of_a_shapes_target_is_held_to_its_rules() {
+    // CR-05: a class target reaches every subclass, as the sh:not branch does, so a realm
+    // that declares a kind of item cannot slip one past the description floor.
+    let w = World::with_shapes(
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <urn:example:Weapon> rdfs:subClassOf rm:Item .\n",
+    );
+    w.publish(
+        "forge",
+        &make(
+            r#"
+  ((iri "urn:resmud:thing:id:blaster") a (iri "urn:example:Weapon"))
+  ((iri "urn:resmud:thing:id:blaster") rdfs:label "blaster")"#,
+        ),
+    );
+    let refused = w.play("sink urn:resmud:verb:id:forge");
+    assert!(is(&refused, invalid), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The realm's rules refuse the verb forge: the blaster has no description, and every \
+         thing needs a text description, so give it one."
+    );
+    assert!(!w.root().join("thing/blaster.ttl").exists());
+}
+
+#[test]
+fn a_subclass_of_a_shapes_target_within_its_rules_is_written() {
+    let w = World::with_shapes(
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <urn:example:Weapon> rdfs:subClassOf rm:Item .\n",
+    );
+    w.publish(
+        "forge",
+        &make(
+            r#"
+  ((iri "urn:resmud:thing:id:blaster") a (iri "urn:example:Weapon"))
+  ((iri "urn:resmud:thing:id:blaster") rdfs:label "blaster")
+  ((iri "urn:resmud:thing:id:blaster") rm:description "A blaster, humming.")"#,
+        ),
+    );
+    assert_eq!(
+        w.play("sink urn:resmud:verb:id:forge").unwrap(),
+        "You forge."
+    );
+}
+
+#[test]
+fn a_forbidden_class_that_starts_with_a_vowel_takes_an() {
+    // IN-01: "can't be an artifact", never "a artifact".
+    let w = World::with_shapes(
+        "<urn:resmud:realm:id:first:shape:plain> a sh:NodeShape ;\n    \
+         sh:targetClass rm:Item ;\n    \
+         sh:not [ sh:class rm:Artifact ] .\n",
+    );
+    w.publish(
+        "conjure",
+        &make(
+            r#"
+  ((iri "urn:resmud:thing:id:orb") a rm:Item)
+  ((iri "urn:resmud:thing:id:orb") a rm:Artifact)
+  ((iri "urn:resmud:thing:id:orb") rdfs:label "orb")
+  ((iri "urn:resmud:thing:id:orb") rm:description "A glass orb, faintly warm.")"#,
+        ),
+    );
+    let refused = w.play("sink urn:resmud:verb:id:conjure");
+    assert_eq!(
+        said(&refused),
+        "The realm's rules refuse the verb conjure: the orb can't be an artifact."
+    );
+}
+
+#[test]
+fn a_thing_that_is_not_typed_as_one_is_refused() {
+    // WR-05: no shape targets an untyped thing, so it would pass every rule; it is refused.
+    let w = World::new();
+    w.publish(
+        "haunt",
+        &make(
+            r#"
+  ((iri "urn:resmud:thing:id:ghost") rdfs:label "ghost")"#,
+        ),
+    );
+    let refused = w.play("sink urn:resmud:verb:id:haunt");
+    assert!(is(&refused, invalid), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The realm's rules refuse the verb haunt: the ghost is not said to be an item, so the \
+         realm's rules cannot check it."
+    );
+    assert!(!w.root().join("thing/ghost.ttl").exists());
+}
+
 unreadable! {
     a_property_shape_with_its_own_target_refuses_every_write:
         "the realm's shapes use a count that is not on a targeted shape's property, which this check can't read yet.",

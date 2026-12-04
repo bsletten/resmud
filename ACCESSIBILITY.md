@@ -182,7 +182,12 @@ What the build now holds, and how:
   `sh:maxCount`, `sh:not` over a class and `sh:message`, and a shape that uses anything else
   refuses every write in plain words that name it (`The realm's rules refuse the verb polish: the
   realm's shapes use pattern, which this check can't read yet.`), rather than letting a write pass
-  unchecked.
+  unchecked. So does a shape built from what the check reads but where it cannot apply it (`the
+  realm's shapes use what a character carries, which this check can't read yet.`). A shape on a
+  class reaches its subclasses, so a kind of item a realm declares still needs its description,
+  and a thing not typed as a thing at all is refused rather than passed (`the ghost is not said to
+  be an item, so the realm's rules cannot check it`). A forbidden class reads `can't be an
+  artifact`, with the article its first letter takes.
 - Live updates (a room's text changing as its contents change) will need a way to pause them (WCAG
   2.2.2). This build pushes nothing: text changes only when the player asks again.
 
@@ -219,4 +224,5 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-03 | A player who loses a race for a thing never keeps it, and is never told the thing is in two places when it is not (bsletten/resmud#19). |
 | 2026-12-03 | A verb that would place a thing someone already holds is refused, naming the thing and never the holder: `The lamp is already somewhere else, so the verb stash does not run.` |
 | 2026-12-03 | The shapes refuse what `sh:maxCount` and `sh:not` forbid, in the shape's own words or a plain default (`the blaster must have no damage`, `the sword can't be a weapon`), and refuse every write while they use a constraint the check cannot read, naming it. |
+| 2026-12-04 | The shapes reach a subclass of their target, refuse a thing that is not typed as one, say `an` before a vowel, and refuse every write while a shape uses what they read in a place they cannot apply it, naming it. |
 | 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |
