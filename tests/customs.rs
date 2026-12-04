@@ -510,6 +510,57 @@ unreadable! {
         "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; sh:property [ sh:path rm:damage ; sh:maxCount 0 ; sh:message \"is a weapon\"^^<http://www.w3.org/2001/XMLSchema#anyURI> ] .";
 }
 
+/// A realm whose shapes add `turtle`, where `forge` makes `thing` from `plan` and breaks a
+/// rule whose message is not words: both lines are said, the one naming the message and the
+/// thing's own, "breaks one of the realm's rules". A violation never loses its line, so it
+/// never passes, and nothing is written.
+fn breaks_a_rule_it_cannot_say(turtle: &str, plan: &str, thing: &str) {
+    let w = World::with_shapes(turtle);
+    w.publish("forge", plan);
+    let refused = w.play("sink urn:resmud:verb:id:forge");
+    assert!(is(&refused, invalid), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        format!(
+            "The realm's rules refuse the verb forge: the realm's shapes use a message that is \
+             not words, which this check can't read yet; the {thing} breaks one of the realm's \
+             rules."
+        )
+    );
+    assert!(!w.root().join(format!("thing/{thing}.ttl")).exists());
+}
+
+#[test]
+fn a_thing_over_a_max_count_whose_message_is_not_words_still_has_its_line() {
+    breaks_a_rule_it_cannot_say(
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; \
+         sh:property [ sh:path rm:damage ; sh:maxCount 0 ; sh:message <urn:example:message> ] .",
+        FORGE,
+        "blaster",
+    );
+}
+
+#[test]
+fn a_thing_under_a_min_count_whose_message_is_not_words_still_has_its_line() {
+    breaks_a_rule_it_cannot_say(
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; \
+         sh:property [ sh:path rm:damage ; sh:minCount 1 ; sh:message 42 ] .",
+        &sword(&["Item"]),
+        "sword",
+    );
+}
+
+#[test]
+fn a_thing_of_a_forbidden_class_whose_message_is_not_words_still_has_its_line() {
+    breaks_a_rule_it_cannot_say(
+        "<urn:resmud:realm:id:first:shape:t> sh:targetClass rm:Item ; \
+         sh:not [ sh:class rm:Weapon ] ; \
+         sh:message \"is a weapon\"^^<http://www.w3.org/2001/XMLSchema#anyURI> .",
+        &sword(&["Item", "Weapon"]),
+        "sword",
+    );
+}
+
 #[test]
 fn a_message_with_a_language_tag_is_words_and_refuses_in_them() {
     let w = World::with_shapes(

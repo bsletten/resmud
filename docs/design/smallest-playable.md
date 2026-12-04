@@ -192,7 +192,9 @@ plays them against the kernel.
   type and what it holds are in different atoms; a count that is not a whole number of zero
   or more; and an `sh:message` that is not a string, plain or with a language tag, which the check
   cannot put in a sentence ("the realm's shapes use a message that is not words, which this check
-  can't read yet"). The runner runs both
+  can't read yet"). Every violation has a line all the same: one whose message the check cannot
+  say reads "the sword breaks one of the realm's rules", because a violation with no line would
+  be dropped and its write would pass. The runner runs both
   over each candidate atom in a confined corridor that holds only the candidate and the shapes, so
   the check can read nothing else, and joins their lines, because one stored query cannot run
   another. When `ikigai-shacl` moves to core 0.3, the runner calls it instead and the queries go.

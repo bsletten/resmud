@@ -25,6 +25,11 @@
 # sh:property, an IRI sh:path, sh:minCount, sh:maxCount, sh:not over one sh:class and
 # sh:message. A shape that uses anything else refuses every write: the stored `unsupported`
 # query names it, and the runner joins its lines to these.
+#
+# Every violation has a line. A message the check cannot say (one that is not a string,
+# which `unsupported` also names) cannot be put in a sentence, so its line is "the {name}
+# breaks one of the realm's rules" instead: a solution with no line would be dropped, and
+# the write would pass.
 PREFIX sh:   <http://www.w3.org/ns/shacl#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT DISTINCT ?line WHERE {
@@ -117,6 +122,8 @@ SELECT DISTINCT ?line WHERE {
     }
     GROUP BY ?focus
   }
-  BIND(CONCAT("the ", COALESCE(?name, STRAFTER(STR(?focus), ":id:")), " ", ?says) AS ?line)
+  BIND(COALESCE(?name, STRAFTER(STR(?focus), ":id:")) AS ?who)
+  BIND(COALESCE(CONCAT("the ", ?who, " ", ?says),
+                CONCAT("the ", ?who, " breaks one of the realm's rules")) AS ?line)
 }
 ORDER BY ?line
