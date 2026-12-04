@@ -56,7 +56,7 @@ serves them as file mounts and a mount whose directory is missing serves nothing
 | look | `urn:resmud:look` | **alias rule** in the personal corridor | → `urn:resmud:character:id:{character}:look`, which fills the `look` template with the room text and the inventory. The room is a reference to the character's place, which the kernel settles to the place's answer, so no code reads it |
 | manifold | `urn:resmud:manifold` | named request | `urn:kernel:actions` as Turtle, under the caller's capability |
 | affordance | `urn:resmud:affordance` | composition | the stored `affordance` query over the manifold and the realm atom: the realm's allowed actions that the caller's own manifold offers, one line each |
-| go | `urn:resmud:verb:name:go` | **Sink edge** (code) | decides, writes **one** atom (the character's) with the stored `relocate` CONSTRUCT and `if-match` the version it read first, or refuses. Each attempt reads that version, then her place, and judges the whole way from that fresh read: the exit, the room it leads to (one this world holds, in a realm it hosts: a dangling exit is refused, never walked into) and, into another realm, the border (the grant to play, the one portal both realms accept, the destination's customs over what she carries, what it refuses staying behind); a lost write throws the attempt away and judges again from where she is now. The border is [travel.md](https://github.com/bsletten/resmud/pull/18)'s |
+| go | `urn:resmud:verb:name:go` | **Sink edge** (code) | decides, writes **one** atom (the character's) with the stored `relocate` CONSTRUCT and `if-match` the version it read first, or refuses. Each attempt reads that version, then her place, and judges the whole way from that fresh read: the exit, the room it leads to (one this world holds, in a realm it hosts: a dangling exit is refused, never walked into) and, into another realm, the border (the grant to play, the one portal both realms accept, the destination's customs over the traveler herself and then over what she carries, what it refuses staying behind); a lost write throws the attempt away and judges again from where she is now. The border is [travel.md](https://github.com/bsletten/resmud/pull/18)'s |
 | take, drop | `urn:resmud:verb:name:{take\|drop}` | **Sink edge** (code) | each decides and writes **two** atoms, where the thing goes (the stored `put` CONSTRUCT) and then where it was (`remove`), each with `if-match`; see [The two-write move](#the-two-write-move) |
 | verb source | `urn:resmud:verb:id:{verb}:source` | **atom** (`verb/{verb}.sexpr`) | the verb as an s-expression; writable, which is how a player publishes it |
 | verb signature | `urn:resmud:verb:id:{verb}:signature` | **atom** (`verb/{verb}.sig.ttl`) | the author's `ikigai-sign` signature graph over the source |
@@ -85,7 +85,10 @@ things are moved from views to code with resmud#57, so that a missing one reads 
   `urn:resmud:`. A second realm would be a second scope over the same names.
   A second and third realm are now hosted beside the first, in one kernel over the same names
   (`resmud::kernel_of`), each realm's own resources under its own name; the travel design is
-  [travel.md](https://github.com/bsletten/resmud/pull/18).
+  [travel.md](https://github.com/bsletten/resmud/pull/18). Each realm also shows a thing from
+  elsewhere by its own default face (`urn:resmud:realm:id:{realm}:face`), computed from the
+  thing's closure there and never from another face; inventory, a room's things and a look at a
+  name read it, and at home a thing is shown as it is.
 - **Sealed names.** The verb runner refuses (Denied) any plan that writes a name under
   `urn:resmud:realm:` (the realm atom and its shapes) or `urn:resmud:author:`, before anything is
   written, and no player's capability holds a file write on `realm.ttl`, `shape.ttl` or `author/`.
@@ -387,7 +390,7 @@ A verb that creates a character can say where it is: the placing triple
 |---|---|
 | `go north` where there is no north exit | **Conflict**: the state says no |
 | `go east` along an exit to a room this world does not hold, or that no hosted realm's list names (a dangling exit) | **Conflict**: "You cannot go east: that way leads nowhere this world holds." |
-| `go` across a border: no portal both realms accept, two of them, a session without the grant to play, customs that cannot judge what she carries | **Conflict**, or **Denied** naming the grant (the border is [travel.md](https://github.com/bsletten/resmud/pull/18)'s; `tests/travel.rs`) |
+| `go` across a border: no portal both realms accept, two of them, a session without the grant to play, customs that refuse the traveler herself, customs that cannot judge what she carries | **Conflict**, or **Denied** naming the grant (the border is [travel.md](https://github.com/bsletten/resmud/pull/18)'s; `tests/travel.rs`) |
 | `take lamp` when the lamp is not here, is carried already, or does not exist | **Conflict** |
 | `drop lamp` when you do not carry it | **Conflict** |
 | a take or a drop that loses a race for the thing (someone else moved it first), or whose atoms kept changing | **Conflict**: "Someone else took the lamp first: …" |

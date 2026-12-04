@@ -8,6 +8,10 @@
 # A thing is said only when the customs of the room's own realm (`?realm`, among the graphs
 # `content-graph` lists) admit it: an answer that says `rml:customs` for that realm and no
 # `rml:refusal` (D-07). A thing that realm refuses is not in its rooms, and nothing is written.
+#
+# A thing is said by its face in that realm (`rml:face`, `…:face:thing:id:{thing}`, D-02): its
+# own label and description at home, and the realm's words for what it is elsewhere. Whether
+# it can be taken (`rm:Item`) is read from its own atom, never from a face.
 PREFIX rm:   <https://iriref.org/resmud/core#>
 PREFIX rms:  <https://iriref.org/resmud/space#>
 PREFIX rml:  <urn:resmud:term:name:>
@@ -15,7 +19,8 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rms:contains ?item .
-    ?item a rm:Item ; rdfs:label ?label ; rm:description ?description ; rml:customs ?realm .
+    ?item a rm:Item ; rml:customs ?realm ; rml:face ?face .
+    ?face rml:in ?realm ; rdfs:label ?label ; rm:description ?description .
     FILTER NOT EXISTS { ?item rml:refusal ?refusal }
     BIND(CONCAT("You see the ", ?label, ". ", ?description) AS ?line)
   }
@@ -23,8 +28,8 @@ SELECT ?line ?subject ?realm WHERE {
   {
     FILTER NOT EXISTS {
       ?subject rms:contains ?any .
-      ?any a rm:Item ; rdfs:label ?anyLabel ; rm:description ?anyDescription ;
-           rml:customs ?realm .
+      ?any a rm:Item ; rml:customs ?realm ; rml:face ?anyFace .
+      ?anyFace rml:in ?realm ; rdfs:label ?anyLabel ; rm:description ?anyDescription .
       FILTER NOT EXISTS { ?any rml:refusal ?anyRefusal }
     }
     BIND("Nothing here can be taken." AS ?line)

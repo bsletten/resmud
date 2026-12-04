@@ -19,11 +19,21 @@
 //!   text files. A character's place is said by its own atom alone, so who is here is a question
 //!   over every character's atom, and nothing in a named request filters the lines of a text.
 //!   The query reads those atoms and no other, never the world.
+//! - [`face`] is what a thing looks like in a realm (D-02): its words there, computed from the
+//!   thing's closure in that realm and the realm's default face alone, in a confined corridor
+//!   (see its docs). What a character carries, what a room holds and a look at a name each say
+//!   a thing by its face in the realm she is in.
 
-use ikigai_core::{ArgSpec, AsyncFnEndpoint, Description, Error, Verb};
+use ikigai_core::{
+    ArgRef, ArgSpec, AsyncFnEndpoint, Description, Error, ReprType, Representation, Verb,
+};
+use serde_json::json;
 
-use crate::query::text;
+use crate::customs;
+use crate::query::{select, text, uri};
 use crate::{edge, iri, is_key, LOCAL_VOCABULARY};
+
+const N_TRIPLES: &str = "application/n-triples";
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
@@ -56,7 +66,9 @@ pub(crate) fn admits_named(answer: &[u8], realm: &str, subject: &str) -> bool {
 /// The endpoint at `urn:resmud:seen`: the description of `name`, if `sees` (the list of names
 /// a character sees) holds a thing, character or room of that name, or the same refusal for
 /// every other name. A thing is seen only if `realm` (the key of the realm the looker is in)
-/// admits it by its customs; one it refuses, or cannot judge, is refused the same way.
+/// admits it by its customs; one it refuses, or cannot judge, is refused the same way. A thing
+/// is described by its face in that realm (D-02): as it is at home, in the realm's words
+/// elsewhere.
 pub fn seen() -> AsyncFnEndpoint {
     AsyncFnEndpoint::new("resmud-seen", |inv| {
         Box::pin(async move {
@@ -88,6 +100,30 @@ pub fn seen() -> AsyncFnEndpoint {
                     Ok(answer) if admits(&answer.bytes, &realm, &name) => {}
                     _ => return Err(not_seen(&name)),
                 }
+                // Its face there: one description, or none, which is nothing to see.
+                let face = format!("urn:resmud:realm:id:{realm}:face:thing:id:{name}");
+                let said = select(
+                    inv,
+                    ArgRef::Inline(
+                        format!(
+                            "SELECT ?line WHERE {{ ?thing <{LOCAL_VOCABULARY}face> ?face . ?face \
+                             <https://iriref.org/resmud/core#description> ?description \
+                             BIND(STR(?description) AS ?line) }} ORDER BY ?line LIMIT 1"
+                        )
+                        .into_bytes(),
+                    ),
+                    &face,
+                    json!({}),
+                )
+                .await;
+                return match said {
+                    Ok(lines) => match lines.into_iter().next() {
+                        Some(line) => Ok(text(line).cacheable()),
+                        None => Err(not_seen(&name)),
+                    },
+                    Err(Error::NotFound(_)) => Err(not_seen(&name)),
+                    Err(e) => Err(e),
+                };
             }
             // A contents atom can name a thing with no atom of its own; the room's text does
             // not show one, so it is not something to see either.
@@ -123,6 +159,121 @@ pub fn seen() -> AsyncFnEndpoint {
                     .class(XSD_STRING),
             )
             .output("text/plain;charset=utf-8"),
+    )
+}
+
+/// The endpoint at `urn:resmud:realm:id:{realm}:face:thing:id:{thing}`, for a host of
+/// `realms`: the thing's face in that realm, the one label and description a player reads for
+/// it there (D-02, PLAY-04), as sorted N-Triples: `<thing> rml:face <face>`, and the face's
+/// `rml:in` (the realm), `rdfs:label` and `rm:description`.
+///
+/// It reads the HUB and nothing else: the thing's closure in that realm
+/// (`urn:resmud:realm:id:{realm}:closure:thing:id:{thing}`), the realm's face atom
+/// (`urn:resmud:realm:id:{realm}:face`, sealed) and core's vocabulary, joined by the stored
+/// `face` CONSTRUCT in a corridor confined to those three graphs, with the thing bound. Its
+/// words about the thing are then named as the face's. So a face is never computed from
+/// another face: what a thing looked like in the last realm is not among the graphs it may
+/// read (travel.md, "Why faces never stack"), and the same thing has the same face in a realm
+/// whichever way it came. Nor does anything read a face to judge: customs read the closure
+/// (D-06).
+///
+/// At home (the realm whose world list names the thing, `urn:resmud:thing:id:{thing}:realm`)
+/// the thing is shown as it is: the face atom is not read, and the query is given an empty
+/// graph in its place, so no entry can apply. A realm with no face atom shows everything as it
+/// is.
+///
+/// **Why this is code.** Whether the face atom is read at all depends on an answer, the
+/// thing's home realm; the query takes the thing only as `bindings=`, which no named request
+/// can build (the reason `urn:resmud:query` is code); and only an invocation can confine the
+/// query to the three graphs it may read.
+pub(crate) fn face(realms: Vec<String>) -> AsyncFnEndpoint {
+    AsyncFnEndpoint::new("resmud-face", move |inv| {
+        let realms = realms.clone();
+        Box::pin(async move {
+            customs::read_only(inv, "a thing's face")?;
+            let (realm, thing) = customs::keys(inv, &realms, "thing")?;
+            let name = format!("urn:resmud:thing:id:{thing}");
+            let home =
+                String::from_utf8_lossy(&inv.source(&iri(&format!("{name}:realm"))).await?.bytes)
+                    .trim()
+                    .to_string();
+            let hub = format!("urn:resmud:realm:id:{realm}:closure:thing:id:{thing}");
+            let closure = inv.source(&iri(&hub)).await?.bytes;
+            // At home the thing is shown as it is, and the face atom is not read. A realm that
+            // keeps no face shows everything as it is.
+            let atom = format!("urn:resmud:realm:id:{realm}:face");
+            let entries = if home == realm {
+                Vec::new()
+            } else {
+                match inv.source(&iri(&atom)).await {
+                    Ok(answer) => answer.bytes,
+                    Err(Error::NotFound(_)) => Vec::new(),
+                    Err(e) => return Err(e),
+                }
+            };
+            let core = "urn:resmud:vocabulary:id:core";
+            let vocabulary = inv.source(&iri(core)).await?.bytes;
+            let query =
+                String::from_utf8_lossy(&inv.source(&iri("urn:resmud:query:id:face")).await?.bytes)
+                    .to_string();
+            let face = customs::construct_confined(
+                inv,
+                query,
+                vec![
+                    (hub, closure),
+                    (atom, entries),
+                    (core.to_string(), vocabulary),
+                ],
+                json!({ "subject": uri(&name) }),
+            )
+            .await?;
+            // The query's words are about the thing; they are the face's, in this realm.
+            let face_name = format!("urn:resmud:realm:id:{realm}:face:thing:id:{thing}");
+            let about = format!("<{name}> ");
+            let mut lines: Vec<String> = face
+                .lines()
+                .filter_map(|line| line.trim().strip_prefix(&about))
+                .map(|rest| format!("<{face_name}> {rest}"))
+                .collect();
+            if !lines.is_empty() {
+                lines.push(format!("<{name}> <{LOCAL_VOCABULARY}face> <{face_name}> ."));
+                lines.push(format!(
+                    "<{face_name}> <{LOCAL_VOCABULARY}in> <urn:resmud:realm:id:{realm}> ."
+                ));
+            }
+            lines.sort_unstable();
+            lines.dedup();
+            Ok(Representation::new(
+                ReprType::new(N_TRIPLES),
+                (lines.join("\n") + "\n").into_bytes(),
+            )
+            .cacheable())
+        })
+    })
+    .with_description(
+        Description::new("resmud-face")
+            .title("A thing's face in a realm")
+            .summary(
+                "The one label and description a player reads for a thing in a realm: as it \
+                 is at home, and elsewhere the realm's default face entry for the most specific \
+                 core class in its closure there, computed from that closure, the realm's face \
+                 atom and core's vocabulary alone, never from another face.",
+            )
+            .verb(Verb::Source)
+            .verb(Verb::Meta)
+            .input(
+                ArgSpec::new("realm")
+                    .summary("the key of the realm showing the thing")
+                    .class(XSD_STRING)
+                    .binding(),
+            )
+            .input(
+                ArgSpec::new("thing")
+                    .summary("the thing's key")
+                    .class(XSD_STRING)
+                    .binding(),
+            )
+            .output(N_TRIPLES),
     )
 }
 

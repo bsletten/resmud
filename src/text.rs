@@ -27,6 +27,7 @@ pub const QUERIES: &[(&str, &str)] = &[
         include_str!("../assets/query/description.rq"),
     ),
     ("entailment", include_str!("../assets/query/entailment.rq")),
+    ("face", include_str!("../assets/query/face.rq")),
     ("exit", include_str!("../assets/query/exit.rq")),
     ("exit-on", include_str!("../assets/query/exit-on.rq")),
     ("exit-to", include_str!("../assets/query/exit-to.rq")),

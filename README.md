@@ -50,7 +50,14 @@ exposes, and prints only plain text.
   the first realm's garden. A portal opens only when both realms' atoms accept it. `go` across
   one runs the border ([travel.md](https://github.com/bsletten/resmud/pull/18)) and writes only
   the traveler's own atom: a thing the destination's customs refuse stays behind, unseen and
-  unmoved there, and is there again on the way back.
+  unmoved there, and is there again on the way back. The border also judges the traveler
+  herself, for what she is and never who: a war golem that only says it does damage is a weapon
+  by entailment, and the garden refuses it.
+- **Faces.** Each realm has a default face (`realm/{realm}/face.ttl`, sealed) that shows a thing
+  from elsewhere in its own words: in the grove, the forge's blaster reads as a wand. A face is
+  computed from the thing's closure and that one realm's face, never from another face, and
+  customs never read it ([travel.md](https://github.com/bsletten/resmud/pull/18), "Why faces
+  never stack").
 - **Almost everything is a name.** Most of the realm's names are rules over other names (stored
   queries, text templates, `urn:kernel:actions`, the plan's transreption). Code is where a
   composition cannot say no or cannot be confined: `go` (its border included), `take` and `drop`,
@@ -61,7 +68,7 @@ exposes, and prints only plain text.
 - **Tested:** the design's six-step "Done means" as one test, played both against the kernel and
   through the door, every refusal in its table, and that a move recomputes the room text by cutting
   a golden thread. See `tests/`.
-- **Not built yet:** a telnet door, a realm's own face for a thing from elsewhere, writing a
+- **Not built yet:** a telnet door, a portal's own face for a thing (its correspondence), writing a
   portal from play, a Turtle face for the world as one graph, placing a thing a verb creates,
   and any way to pause the live text.
 ## Accessibility

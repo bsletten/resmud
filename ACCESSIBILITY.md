@@ -28,8 +28,16 @@ emits, as `text/plain; charset=utf-8`:
   reader may read them aloud as "less than" and "greater than".
 - **The answer to a move or a verb**: one sentence (`You take the lamp.`, `You go east, to the
   garden.`, `You polish the lamp.`). A crossing into another realm that leaves something behind
-  says so after it, one sentence per thing, by its label (`You go west, to the garden. The
-  blaster stays behind in the grove.`).
+  says so after it, one sentence per thing, by the word the player saw for it in the realm she
+  leaves, its face there (`You go west, to the garden. The wand stays behind in the grove.`).
+- **A thing from another realm, in the realm's own words** (a realm's default face,
+  `urn:resmud:realm:id:{realm}:face`): what she carries, what a room holds and a look at a name
+  show a thing whose home is another realm by the entry the realm's face has for what the thing
+  is, with its own label and text description (the forge's blaster, in the grove: `You carry the
+  wand. A wand of pale wood that throws searing light.`). A thing the face has no entry for, and
+  every thing at home, is shown as it is, so a world of one realm reads exactly as before. A face
+  entry with no label or no text description is never used: a face never shows a thing without
+  words to read.
 - **The border's refusals**, when `go` would cross into another realm, each one sentence: a
   way not open from both sides (`You cannot go west: the way to the garden is not open from both
   sides.`); two ways between one pair of realms (`You cannot go west: more than one way joins the
@@ -37,8 +45,10 @@ emits, as `text/plain; charset=utf-8`:
   (`You cannot go east: that way leads nowhere this world holds.`); a session without the grant
   to play, which names the grant and where the crossing leads, never the traveler (`You may not
   go west: crossing into the garden takes the grant to play, which this session does not
-  hold.`); a destination whose customs cannot judge what she carries (`You cannot go west: the
-  first realm could not judge what you carry, so you did not go: try again.`); and a crossing
+  hold.`); a traveler the destination's customs refuse for what it is, in the realm's own words
+  and never naming its player (`You cannot go west: the war golem is a weapon, and the first realm
+  admits none.`); a destination whose customs cannot judge what she carries (`You cannot go west:
+  the first realm could not judge what you carry, so you did not go: try again.`); and a crossing
   whose own atom kept changing (`Everything about you kept changing while you went north, so you
   did not move: try again.`). A verb that would change a portal is refused as legislation, not
   play (`The verb annex would change a way between realms, and no verb may change one: that is
@@ -241,10 +251,16 @@ What the build now holds, and how:
   player who does it is refused until `sink urn:host:logout`.
 - **What a player typed is echoed in quotation marks** (`"Lamp!" is not the name of a thing`); how a
   screen reader reads the quotation marks is untested.
-- **Most sentences name a thing by its key, not its label.** Only the shapes' refusal and what a
-  crossing leaves behind read a thing's `rdfs:label`; the rest use its key (`the lamp`), which is
-  the same word in this realm but need not be in another. What stays behind is said by the label
-  the thing's own atom gives, not yet by the face of the realm it stays in.
+- **Most sentences name a thing by its key, not its label.** Only the shapes' refusal, what a
+  realm's face shows and what a crossing leaves behind read a thing's words; the rest use its key
+  (`the lamp`), which is the same word in this realm but need not be in another.
+- **A face renames a thing, but `take`, `drop` and `look` still take its own name.** In the
+  grove the forge's blaster reads as a wand, yet `drop wand` is refused (`You do not carry the
+  wand: look to see what you carry.`) where `drop blaster` works, and `look wand` sees nothing
+  where `look blaster` describes the wand. A player who reads only the face has no way to learn
+  the word that acts. Whether a face should also name the key, or the words should take the
+  face's name, is a decision for the travel design, with a portal's own correspondence (its open
+  decision 5); nothing is built for it here.
 - **A take can finish against a place she has left.** A `take` reads where she is, then moves
   the thing. If her own `go` lands between the two, the take can finish against the room she has
   left, and the thing ends up in what she carries in the realm she walked into. Nothing gets past
@@ -319,3 +335,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-04 | The promise that a move never loses a thing now says exactly what holds: a move that stops halfway leaves the thing in two places, never none. A take and a drop of a thing already in two places, sent at once, can still lose it, said above (bsletten/resmud#24). |
 | 2026-12-04 | Realms side by side: each realm's customs say what it refuses of a thing in plain lines, judged by the thing's closure (its entailment), never who carries it; the first realm admits no weapon, by entailment at customs and by declaration in its own verbs; in a world of several realms a verb a player wrote is refused in one sentence (`Verbs a player wrote do not run in a world of more than one realm yet, so the verb polish does not run.`). |
 | 2026-12-04 | Travel between realms: a portal joins two realms, and `go` across it runs the border, each refusal one plain sentence, the grant to play named in its Denied. A thing the destination's customs refuse stays behind (`You go west, to the garden. The blaster stays behind in the grove.`): not shown, taken or dropped in that realm, and there again where it is admitted; a thing customs cannot judge refuses the crossing in words. A take that finishes against a place she has left is said above. |
+| 2026-12-04 | A traveler is judged at a border for what it is, never who: a war golem that only says it does damage is refused at the garden in the realm's own words (`You cannot go west: the war golem is a weapon, and the first realm admits none.`). Each realm shows a thing from elsewhere by its own default face, with a label and a text description, or as it is; what stays behind is said by the word the player saw in the realm she leaves (`The wand stays behind in the grove.`), and the limitation that it was said by the thing's own label is gone. A face renames a thing while the words still take its own name: said above. |

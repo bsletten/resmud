@@ -36,9 +36,10 @@
 //!       its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`).
 //!       Only an answer that says `rml:customs` and no `rml:refusal` admits a thing. A thing
 //!       the destination refuses STAYS BEHIND (D-01): the crossing is not refused, and she is
-//!       told so, one sentence per thing by its label ("The blaster stays behind in the
-//!       grove."). A thing that cannot be judged refuses the whole crossing, before any write
-//!       (fail closed: an error is never an admission, and never a thing left behind either);
+//!       told so, one sentence per thing by the word she saw for it in the realm she leaves,
+//!       its face there (Q10: "The wand stays behind in the grove."). A thing that cannot be
+//!       judged refuses the whole crossing, before any write (fail closed: an error is never
+//!       an admission, and never a thing left behind either);
 //! 3. one write: her own character atom, and nothing else. A realm can only refuse what she
 //!    brings in, never hold her: she and what she carries belong to no realm.
 //!
@@ -638,7 +639,7 @@ fn no_grant_to_cross(bearing: &str, to: &str) -> Error {
 
 /// Where one attempt of `go` takes the traveler, once the border (if there is one) let her
 /// through: the room's name and its key, and what stays behind, one sentence per thing the
-/// destination's customs refuse, in the order of their labels.
+/// destination's customs refuse, in the order of the words she saw for them.
 struct Way {
     to: String,
     key: String,
@@ -735,8 +736,8 @@ async fn portal(
     Ok(())
 }
 
-/// What thing `key` is called in a sentence: its atom's label, when that is plain words, or
-/// its key. (Q10: its label until a realm's faces exist.)
+/// What thing `key` is called in a sentence when it has no face to say it by: its atom's
+/// label, when that is plain words, or its key.
 async fn label_of(inv: &Invocation<'_>, key: &str) -> String {
     let atom = format!("urn:resmud:thing:id:{key}");
     select(
@@ -756,6 +757,44 @@ async fn label_of(inv: &Invocation<'_>, key: &str) -> String {
     .map(|label| label.trim().to_string())
     .filter(|label| crate::is_plain(label) && !label.is_empty())
     .unwrap_or_else(|| key.to_string())
+}
+
+/// What thing `key` is called in realm `realm`, in a sentence: the label of its face there
+/// (`urn:resmud:realm:id:{realm}:face:thing:id:{key}`), the word a player in that realm saw for
+/// it (Q10), when that is plain words; else [`label_of`]. A read that met a file being
+/// replaced is handed back, so the attempt reads again.
+async fn face_word(inv: &Invocation<'_>, realm: &str, key: &str) -> Result<String> {
+    let face = format!("urn:resmud:realm:id:{realm}:face:thing:id:{key}");
+    let words = select(
+        inv,
+        ArgRef::Inline(
+            format!(
+                "SELECT ?line WHERE {{ ?thing <{}face> ?face . ?face \
+                 <http://www.w3.org/2000/01/rdf-schema#label> ?label \
+                 BIND(STR(?label) AS ?line) }} ORDER BY ?line LIMIT 1",
+                crate::LOCAL_VOCABULARY
+            )
+            .into_bytes(),
+        ),
+        &face,
+        json!({}),
+    )
+    .await;
+    match words {
+        Ok(words) => {
+            if let Some(word) = words
+                .into_iter()
+                .next()
+                .map(|word| word.trim().to_string())
+                .filter(|word| crate::is_plain(word) && !word.is_empty())
+            {
+                return Ok(word);
+            }
+        }
+        Err(e) if read_again(&e) => return Err(e),
+        Err(_) => {}
+    }
+    Ok(label_of(inv, key).await)
 }
 
 /// Whether realm `realm` admits thing `key` by its customs
@@ -784,10 +823,11 @@ async fn here_admits(inv: &Invocation<'_>, room: &str, key: &str) -> bool {
 /// The customs of realm `there` over everything character `me` carries, each thing through
 /// its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`), for a
 /// crossing out of realm `here`. Only an answer that says `rml:customs` and no `rml:refusal`
-/// admits a thing. A thing refused stays behind (D-01): its sentence, "The {label} stays
-/// behind in {here}.", in the order of the labels. A thing that cannot be judged refuses the
-/// whole crossing (fail closed), unless the read met a file being replaced, which the attempt
-/// reads again. What the traveler carries is read, never written.
+/// admits a thing. A thing refused stays behind (D-01): its sentence, "The {word} stays behind
+/// in {here}.", by its face in the realm she leaves (Q10), in the order of those words. A thing
+/// that cannot be judged refuses the whole crossing (fail closed), unless the read met a file
+/// being replaced, which the attempt reads again. What the traveler carries is read, never
+/// written.
 async fn customs(
     inv: &Invocation<'_>,
     me: &str,
@@ -807,7 +847,7 @@ async fn customs(
     for key in things {
         match judged(inv, there, key).await {
             Ok(true) => {}
-            Ok(false) => behind.push((label_of(inv, key).await, key.to_string())),
+            Ok(false) => behind.push((face_word(inv, here, key).await?, key.to_string())),
             Err(e) if read_again(&e) => return Err(e),
             Err(_) => return Err(could_not_judge(inv, there, bearing).await),
         }

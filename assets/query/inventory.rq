@@ -8,13 +8,18 @@
 # no `rml:refusal` (D-07). A thing that realm refuses is not there for her here, and is there
 # again in a realm that admits it: what she carries is asked again where she is, and nothing
 # is written. She carries nothing here when nothing she carries is admitted.
+#
+# A thing is said by its face in that realm (`rml:face`, `…:face:thing:id:{thing}`, D-02): its
+# own label and description at home, and the realm's words for what it is elsewhere. The
+# label is the face's, and so is the order.
 PREFIX rm:   <https://iriref.org/resmud/core#>
 PREFIX rml:  <urn:resmud:term:name:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rm:carries ?item .
-    ?item rdfs:label ?label ; rm:description ?description ; rml:customs ?realm .
+    ?item rml:customs ?realm ; rml:face ?face .
+    ?face rml:in ?realm ; rdfs:label ?label ; rm:description ?description .
     FILTER NOT EXISTS { ?item rml:refusal ?refusal }
     BIND(CONCAT("You carry the ", ?label, ". ", ?description) AS ?line)
   }
@@ -22,7 +27,8 @@ SELECT ?line ?subject ?realm WHERE {
   {
     FILTER NOT EXISTS {
       ?subject rm:carries ?any .
-      ?any rdfs:label ?anyLabel ; rm:description ?anyDescription ; rml:customs ?realm .
+      ?any rml:customs ?realm ; rml:face ?anyFace .
+      ?anyFace rml:in ?realm ; rdfs:label ?anyLabel ; rm:description ?anyDescription .
       FILTER NOT EXISTS { ?any rml:refusal ?anyRefusal }
     }
     BIND("You carry nothing." AS ?line)

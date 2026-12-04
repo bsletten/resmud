@@ -265,7 +265,7 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
         &h,
         "You cannot go west: the first realm could not judge what you carry, so you did not go: try again.",
     );
-    assert_eq!(inventory(&h), BOTH);
+    assert_eq!(inventory(&h), GLADE);
     // Already in such a realm, nothing it cannot judge is shown or moved: a look at its name
     // and a drop treat it as not there, and the inventory and the look, which list what the
     // realm says of each thing, are refused whole rather than shown without its word.
@@ -947,7 +947,7 @@ fn a_thing_with_no_portal_between_its_home_and_the_realm_shown_in_wears_that_rea
         h.play("sink urn:resmud:verb:name:go west").unwrap(),
         "You go west, to the garden."
     );
-    let garden = format!("You carry the lamp. A brass lamp, dull with age. {KEEPSAKE}");
+    let garden = format!("{KEEPSAKE} You carry the lamp. A brass lamp, dull with age.");
     assert_eq!(inventory(&h), garden);
     assert!(!inventory(&h).contains("seed pod"));
     assert_eq!(
