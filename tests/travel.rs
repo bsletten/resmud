@@ -634,19 +634,44 @@ fn a_portal_cannot_be_written_from_play() {
 fn two_crossings_at_once(things: &[&str], lines: [(&str, &str, &str); 2]) {
     use futures::executor::block_on;
     use std::sync::{Arc, Barrier};
-    for round in 0..8 {
+    for round in 0..8u64 {
         let h = Host::traveling("glade", things, |_| {});
         let alice = h.alice();
+        // Each destination's customs over what she carries, read once first and kept, so
+        // neither crossing wins only because the other judged its things cold. With the
+        // blaster, west also says what stays behind, and without these two (the warm read
+        // and the second line's wait) it lost every round, so the west answer this race pins
+        // was never reached.
+        for realm in ["first", "forge"] {
+            for thing in things {
+                h.play(&format!(
+                    "source urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"
+                ))
+                .unwrap();
+            }
+        }
         let before = h.snapshot();
         let barrier = Arc::new(Barrier::new(lines.len()));
         let answers: Vec<_> = std::thread::scope(|s| {
             let handles: Vec<_> = lines
                 .iter()
-                .map(|(line, _, _)| {
+                .enumerate()
+                .map(|(n, (line, _, _))| {
                     let (barrier, kernel, cap) =
                         (Arc::clone(&barrier), Arc::clone(&h.kernel), &alice);
+                    // One line waits a little after the release: each line in turn, longer
+                    // every other round (0, 30, 60, 90 ms), so both orders of winning are
+                    // reached while the two crossings still run at once (a crossing takes
+                    // some 200 ms here).
+                    let waits = (round % 2) as usize == n;
+                    let wait = std::time::Duration::from_millis(if waits {
+                        30 * ((round / 2) % 4)
+                    } else {
+                        0
+                    });
                     s.spawn(move || {
                         barrier.wait();
+                        std::thread::sleep(wait);
                         block_on(kernel.issue_in(repl(line), cap, resmud::corridor("alice")))
                             .map(|rep| String::from_utf8(rep.bytes).unwrap())
                     })
