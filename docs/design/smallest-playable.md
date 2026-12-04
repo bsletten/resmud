@@ -193,7 +193,7 @@ Everything else is a name over a file, a query, a template or an alias.
 
 ## What the build changed
 
-Building it showed the first design was wrong, or silent, in six places:
+Building it showed the first design was wrong, or silent, in these places:
 
 - **Where things are has atoms of its own** (since resmud#52; the first build put a thing's
   location in the thing's own atom). The design said both that each move writes one atom and that
