@@ -40,7 +40,7 @@ fn refused(door: &resmud::door::Door, line: &str) -> (String, Option<Error>) {
 fn with_bob(room: &str) -> World {
     let w = World::new();
     std::fs::write(
-        w.root().join("character/bob.ttl"),
+        w.path("character/bob.ttl"),
         format!(
             "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
              @prefix rms:  <https://iriref.org/resmud/space#> .\n\

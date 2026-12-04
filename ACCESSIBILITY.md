@@ -31,9 +31,11 @@ emits, as `text/plain; charset=utf-8`:
 - **A move that did not go as asked**: a take or a drop writes two files, so it can lose a race
   or stop halfway, and either is said in a sentence. A player who loses a race for a thing is
   told so (`Someone else took the lamp first: look to see what is in the kitchen.`) and holds
-  nothing. A move that stopped between its two writes says where the thing is now and the word
-  that puts it right (`The move did not finish: the lamp is in two places now, with you and in
-  the kitchen; drop it to put it right.`).
+  nothing; so does one refused because the room kept changing (`Everything in the kitchen kept
+  changing while you moved the lamp, so nothing moved: try again.`). A move that stopped between
+  its two writes says where the thing is now and the word that puts it right (`The move did not
+  finish: the lamp is in two places now, with you and in the kitchen; drop it to put it
+  right.`), and only a write that truly failed says it.
 - **Refusals**: one sentence in plain words saying what is wrong and, where it can, what to do
   instead (`There is no exit north from the kitchen: look to see the exits.`). A door shows a
   player `resmud::refusal(&error)`, never the error itself (see the rules below).
@@ -48,7 +50,8 @@ emits, as `text/plain; charset=utf-8`:
   it, and says `You see no lamp here.` otherwise, as `look` does. The example's one greeting
   line says which words to start with.
 
-The words come from the realm's own files (`realm/first/`) and from the stored queries that phrase
+The words come from the realm's own files (`realm/first/`), its characters' (`character/` and
+`carries/`, beside `realm/`), and from the stored queries that phrase
 them (`assets/query/`), so changing what a room says is changing data, not code.
 
 Not this repository's: the terminal, editor or page a player shows any of this in.
@@ -97,12 +100,35 @@ What the build now holds, and how:
   no terminal escape and no color) is withheld, with a sentence that says so, rather than
   printed. Tested in `tests/door.rs`: the six steps of the play, every refusal it reaches and a
   sweep of odd lines, each checked with `resmud::is_plain` and for control characters.
-- **A move never loses a thing silently.** A take or a drop writes where the thing goes before it
-  takes it out of where it was, so a failure between the two leaves the thing listed twice, never
-  nowhere, and the sentence says so and names the move that mends it (`tests/move.rs`,
-  `a_failure_between_the_two_writes_leaves_the_thing_in_both_places_and_says_so`). Two players
-  taking one thing at once end with exactly one holding it, and the other told why in plain words
-  (`two_players_taking_one_thing_at_once_leave_exactly_one_holding_it`).
+- **A move that stops halfway never loses a thing silently.** A take or a drop writes where the
+  thing goes before it takes it out of where it was, so a failure between the two leaves the thing
+  listed twice, never nowhere, and the sentence says so and names the move that mends it
+  (`tests/move.rs`, `a_failure_between_the_two_writes_leaves_the_thing_in_both_places_and_says_so`).
+  Two players taking one thing at once end with exactly one holding it, and the other told why in
+  plain words (`two_players_taking_one_thing_at_once_leave_exactly_one_holding_it`); so do four
+  (`many_players_taking_one_thing_at_once_never_leave_a_loser_holding_it`). One player sending the
+  same take, or the same drop, twice at once ends with the thing in one place, in every round the
+  tests run, and a refusal says the move had nothing left to do (`You already carry the lamp.`;
+  `one_player_moving_one_thing_twice_at_once_never_loses_it`). What this does not yet cover: while a
+  thing is listed in two places, a take and a drop of it sent at the same moment can both say they
+  worked and leave it in no place at all, with no sentence saying so (bsletten/resmud#24).
+- **A verb does not place a thing someone holds.** A verb that would place a thing another room
+  contains or another character carries is refused before anything is written, in a sentence
+  that names the thing and the verb and never who holds it, since the player may not see the
+  holder (`The lamp is already somewhere else, so the verb stash does not run.`;
+  `tests/holding.rs`). So is a verb that would put one thing in two places itself (`The verb
+  scatter would put the pebble in two places, so it does not run.`). What this does not yet
+  cover: two verbs run at the same moment can each place one thing, one in each place, because
+  the check and the write are not one step. That gap is an open decision in
+  [the design](docs/design/smallest-playable.md#open-decision-one-claim-per-thing).
+- **A character is changed only by its own player, and told so.** A verb that would rewrite,
+  move or hand a thing to a character that exists is refused, unless it runs for that
+  character's own player, in a sentence that names the verb and the character and says who may
+  change it (`The verb rename would rewrite bob's character, and only bob's own player may change
+  it once it exists.`; `tests/refusal.rs`). That holds for a character whose carries file was
+  never written too: a verb hands a thing to another character only in the plan that creates
+  that character (`The verb gift would change what bob carries, and only bob's own player may
+  change it, or the verb that creates bob.`).
 - **A room and an inventory list their things in one order, every time.** The contents line and
   the inventory line each list their things by label, and two things with the same label by their
   names, so a screen-reader user hears the same room the same way on every look, whatever order
@@ -197,3 +223,9 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-11-08 | A room's things and an inventory are listed by label, then by name, the same way every time; the limitation that they were in no promised order is gone (resmud#58). |
 | 2026-11-08 | A raw `source`, `sink` or `exists` line at the door reaches only what a player's corridor exposes, and refuses a name out of sight as `look` does; the limitation that the REPL's grammar read past `look` is gone (resmud#63). |
 | 2026-11-21 | A room's exits are listed by bearing, then by name, the same way every time (resmud#60). |
+| 2026-12-03 | A player who loses a race for a thing never keeps it, and is never told the thing is in two places when it is not (bsletten/resmud#19). |
+| 2026-12-03 | A verb that would place a thing someone already holds is refused, naming the thing and never the holder: `The lamp is already somewhere else, so the verb stash does not run.` |
+| 2026-12-03 | A character's atoms live beside `realm/`, outside every realm, and a verb that would change a character that exists is refused unless it runs for that character's own player: `The verb rename would rewrite bob's character, and only bob's own player may change it once it exists.` |
+| 2026-12-04 | A verb cannot hand a thing to a character whose carries file was never written, unless the same verb creates that character: `The verb gift would change what bob carries, and only bob's own player may change it, or the verb that creates bob.` |
+| 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |
+| 2026-12-04 | The promise that a move never loses a thing now says exactly what holds: a move that stops halfway leaves the thing in two places, never none. A take and a drop of a thing already in two places, sent at once, can still lose it, said above (bsletten/resmud#24). |

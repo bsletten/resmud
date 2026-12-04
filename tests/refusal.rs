@@ -541,3 +541,306 @@ fn a_blank_word_is_a_word_left_out() {
         }
     }
 }
+
+// ---- a character's atoms: create yes, overwrite no ---------------------------------------
+//
+// A character's atom and what it carries belong to no realm, beside `realm/` (travel decision
+// 1). A player may write both directories, so a verb can create a new character; once one
+// exists, only that character's own player may change it (D-06 as revised). Bob is created
+// first by alice's verb, through the kernel, never written behind the realm's back.
+
+/// Alice's grant as an author: the kinds a test's verbs write. Written before the first
+/// request reads it, since the realm reads its files through the kernel's cache.
+fn grant(w: &World, kinds: &[&str]) {
+    let tokens = kinds
+        .iter()
+        .map(|kind| format!("\"urn:cap:resmud:write:{kind}\""))
+        .collect::<Vec<_>>()
+        .join(" , ");
+    std::fs::write(
+        w.root().join("author/alice.ttl"),
+        format!(
+            "@prefix rml: <urn:resmud:term:name:> .\n\
+             <urn:resmud:author:id:alice> rml:key <urn:resmud:author:id:alice:key> ;\n    \
+             rml:grant {tokens} .\n"
+        ),
+    )
+    .unwrap();
+}
+
+/// Alice's verb `hire`, which creates bob in the kitchen: a new character, so it is written
+/// create-only, beside `realm/`.
+const HIRE: &str = r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rms "https://iriref.org/resmud/space#")
+          (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:character:id:bob") a rm:Character)
+  ((iri "urn:resmud:character:id:bob") rdfs:label "Bob")
+  ((iri "urn:resmud:character:id:bob") rm:description "A cook.")
+  ((iri "urn:resmud:room:id:kitchen") rms:contains (iri "urn:resmud:character:id:bob")))"#;
+
+/// A verb that sets bob's description: a rewrite of bob's character atom.
+const RENAME: &str = r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#"))
+  ((iri "urn:resmud:character:id:bob") rm:description "A cook who has seen better days."))"#;
+
+/// The `first` realm with bob created by alice's `hire`, under a grant for things,
+/// characters and what characters carry.
+fn with_bob() -> World {
+    let w = World::new();
+    grant(&w, &["thing", "character", "carries"]);
+    w.publish("hire", HIRE);
+    assert_eq!(w.play("sink urn:resmud:verb:id:hire").unwrap(), "You hire.");
+    w
+}
+
+/// Bob's two atoms, as text.
+fn bobs(w: &World) -> (String, String) {
+    (w.file("character/bob.ttl"), w.file("carries/bob.ttl"))
+}
+
+#[test]
+fn a_verb_cannot_rewrite_another_characters_atom() {
+    let w = with_bob();
+    w.publish("rename", RENAME);
+    let before = bobs(&w);
+    let refused = w.play("sink urn:resmud:verb:id:rename");
+    assert!(is(&refused, denied), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The verb rename would rewrite bob's character, and only bob's own player may change it once it exists."
+    );
+    assert_eq!(bobs(&w), before, "nothing was written");
+}
+
+#[test]
+fn a_verb_cannot_move_another_character() {
+    let w = with_bob();
+    w.publish(
+        "fetch",
+        r#"(graph
+  (prefix (rms "https://iriref.org/resmud/space#"))
+  ((iri "urn:resmud:room:id:garden") rms:contains (iri "urn:resmud:character:id:bob")))"#,
+    );
+    let before = bobs(&w);
+    let refused = w.play("sink urn:resmud:verb:id:fetch");
+    assert!(is(&refused, denied), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The verb fetch would rewrite bob's character, and only bob's own player may change it once it exists."
+    );
+    assert_eq!(bobs(&w), before, "nothing was written");
+    assert_eq!(
+        w.play("source urn:resmud:character:id:bob:place").unwrap(),
+        "kitchen"
+    );
+}
+
+#[test]
+fn a_verb_cannot_put_a_thing_in_what_another_character_carries() {
+    let w = with_bob();
+    w.publish(
+        "give",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:thing:id:pebble") a rm:Item)
+  ((iri "urn:resmud:thing:id:pebble") rdfs:label "pebble")
+  ((iri "urn:resmud:thing:id:pebble") rm:description "A smooth gray pebble.")
+  ((iri "urn:resmud:character:id:bob") rm:carries (iri "urn:resmud:thing:id:pebble")))"#,
+    );
+    let (before, world) = (bobs(&w), w.file("world.txt"));
+    let refused = w.play("sink urn:resmud:verb:id:give");
+    assert!(is(&refused, denied), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The verb give would change what bob carries, and only bob's own player may change it once it exists."
+    );
+    assert_eq!(bobs(&w), before, "bob carries what he did");
+    assert!(
+        !w.path("thing/pebble.ttl").exists(),
+        "the pebble was not written either: the refusal comes before any write"
+    );
+    assert_eq!(w.file("world.txt"), world);
+}
+
+#[test]
+fn a_characters_own_player_can_rewrite_its_atom() {
+    let w = with_bob();
+    w.publish("rename", RENAME);
+    let bob = resmud::player(&w.realm, "bob");
+    assert_eq!(
+        w.play_as(
+            "sink urn:resmud:verb:id:rename",
+            &bob,
+            resmud::corridor("bob")
+        )
+        .unwrap(),
+        "You rename."
+    );
+    let atom = w.file("character/bob.ttl");
+    assert!(atom.contains("A cook who has seen better days."), "{atom}");
+    assert!(!atom.contains("\"A cook.\""), "{atom}");
+}
+
+#[test]
+fn a_characters_atoms_are_unreachable_from_outside_the_realm() {
+    let w = World::new();
+    for line in [
+        "source urn:file:character/alice.ttl",
+        "source urn:file:carries/alice.ttl",
+    ] {
+        let refused = w.play(line);
+        assert!(
+            matches!(refused, Err(Error::Unresolved(_))),
+            "{line}: {refused:?}"
+        );
+        assert_eq!(
+            said(&refused),
+            "There is nothing by that name in this realm.",
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn a_raw_request_cannot_write_another_characters_atoms() {
+    // A player's capability writes both directories, so the runner's rule must not be gone
+    // around: a raw request issued on the kernel under alice's capability, by bob's public
+    // names or by his files' names, writes nothing. Each answer is pinned as observed.
+    let w = with_bob();
+    let before = bobs(&w);
+    // Bob's public name is a Source-only view onto his atom.
+    let refused = w.play("sink urn:resmud:character:id:bob gone");
+    assert!(
+        matches!(refused, Err(Error::Unsupported { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(
+        said(&refused),
+        "That cannot be done to it: ask what you can do here."
+    );
+    assert_eq!(bobs(&w), before);
+    // What bob carries is answered by the holding endpoint, which only ever READS its file,
+    // so a sink there is refused as one it does not answer (review WR-09: it used to answer
+    // the sink with what bob carries, a write reported as done), and writes nothing.
+    let refused = w.play("sink urn:resmud:character:id:bob:carries gone");
+    assert!(
+        matches!(refused, Err(Error::Unsupported { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(
+        said(&refused),
+        "That cannot be done to it: ask what you can do here."
+    );
+    assert_eq!(bobs(&w), before, "the holding endpoint wrote nothing");
+    // The files' own names are inside the realm's level, out of every caller's reach.
+    for line in [
+        "sink urn:file:character/bob.ttl gone",
+        "sink urn:file:carries/bob.ttl gone",
+    ] {
+        let refused = w.play(line);
+        assert!(
+            matches!(refused, Err(Error::Unresolved(_))),
+            "{line}: {refused:?}"
+        );
+        assert_eq!(
+            said(&refused),
+            "There is nothing by that name in this realm.",
+            "{line}"
+        );
+        assert_eq!(bobs(&w), before, "{line} wrote nothing");
+    }
+}
+
+// ---- a character's atoms: only with the character (D-06 again, review WR-02) -----------
+//
+// Whether a character exists is not whether one of its two files does: holding reads a
+// missing carries file as an empty graph, so a character whose carries file was never
+// written is still a character. A verb may create what another character carries only in
+// the plan that creates that character, and may create a character's atom only while
+// nothing of that character exists yet.
+
+/// Bob's character atom, written by hand into the kitchen, with no carries file.
+const BOB: &str = "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+     @prefix rms: <https://iriref.org/resmud/space#> .\n\
+     @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+     <urn:resmud:character:id:bob> a rm:Character ; rdfs:label \"Bob\" ;\n    \
+     rm:description \"A cook.\" .\n\
+     <urn:resmud:room:id:kitchen> rms:contains <urn:resmud:character:id:bob> .\n";
+
+/// A verb that makes a pebble and hands it to bob.
+const GIFT: &str = r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:thing:id:pebble") a rm:Item)
+  ((iri "urn:resmud:thing:id:pebble") rdfs:label "pebble")
+  ((iri "urn:resmud:thing:id:pebble") rm:description "A smooth gray pebble.")
+  ((iri "urn:resmud:character:id:bob") rm:carries (iri "urn:resmud:thing:id:pebble")))"#;
+
+#[test]
+fn a_verb_cannot_hand_a_thing_to_a_character_with_no_carries_file() {
+    let w = World::new();
+    grant(&w, &["thing", "carries"]);
+    std::fs::write(w.path("character/bob.ttl"), BOB).unwrap();
+    w.publish("gift", GIFT);
+    let refused = w.play("sink urn:resmud:verb:id:gift");
+    assert!(is(&refused, denied), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The verb gift would change what bob carries, and only bob's own player may change it, or the verb that creates bob."
+    );
+    assert!(
+        !w.path("carries/bob.ttl").exists(),
+        "bob's carries file was not created"
+    );
+    assert!(!w.path("thing/pebble.ttl").exists(), "nothing was written");
+}
+
+#[test]
+fn a_verb_cannot_write_the_character_of_one_whose_carries_file_exists() {
+    let w = World::new();
+    grant(&w, &["character", "carries"]);
+    std::fs::write(
+        w.path("carries/bob.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n",
+    )
+    .unwrap();
+    w.publish(
+        "claim",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:character:id:bob") a rm:Character)
+  ((iri "urn:resmud:character:id:bob") rdfs:label "Bob")
+  ((iri "urn:resmud:character:id:bob") rm:description "A stranger's idea of bob."))"#,
+    );
+    let refused = w.play("sink urn:resmud:verb:id:claim");
+    assert!(is(&refused, denied), "{refused:?}");
+    assert_eq!(
+        said(&refused),
+        "The verb claim would write bob's character, and only bob's own player may change it once bob exists."
+    );
+    assert!(!w.path("character/bob.ttl").exists());
+}
+
+#[test]
+fn a_verb_that_creates_a_character_can_hand_it_a_thing() {
+    // Hiring bob still works, and the plan that creates him may also give him something:
+    // his carries atom is created with him.
+    let w = World::new();
+    grant(&w, &["thing", "character", "carries"]);
+    let hire_and_gift = HIRE.strip_suffix(')').unwrap().to_string()
+        + r#"
+  ((iri "urn:resmud:thing:id:pebble") a rm:Item)
+  ((iri "urn:resmud:thing:id:pebble") rdfs:label "pebble")
+  ((iri "urn:resmud:thing:id:pebble") rm:description "A smooth gray pebble.")
+  ((iri "urn:resmud:character:id:bob") rm:carries (iri "urn:resmud:thing:id:pebble")))"#;
+    w.publish("hire", &hire_and_gift);
+    assert_eq!(w.play("sink urn:resmud:verb:id:hire").unwrap(), "You hire.");
+    assert!(w.file("character/bob.ttl").contains("A cook."));
+    assert!(w
+        .file("carries/bob.ttl")
+        .contains("urn:resmud:thing:id:pebble"));
+    assert_eq!(
+        w.play("source urn:resmud:character:id:bob:inventory")
+            .unwrap(),
+        "You carry the pebble. A smooth gray pebble."
+    );
+}
