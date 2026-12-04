@@ -95,6 +95,179 @@ fn a_traveler_crosses_from_the_forge_to_the_grove_with_her_own_character_and_wha
     );
 }
 
+/// What alice carries, as her inventory says it.
+fn inventory(h: &Host) -> String {
+    h.play("source urn:resmud:character:id:alice:inventory")
+        .unwrap()
+}
+
+/// Both things, as an inventory says them where both are admitted.
+const BOTH: &str = "You carry the blaster. A blaster of blued steel, warm to the touch, humming \
+                    faintly. You carry the lamp. A brass lamp, dull with age.";
+
+/// The walk (travel.md, Done means 1-4; D-01): from the forge's smithy north into the grove's
+/// glade, and west into the first realm's garden, whose customs refuse the blaster. The
+/// crossing is not refused: the blaster stays behind in the grove, and in the garden it is
+/// simply not there, in her inventory, her look, a look at its name and a drop of it. Walking
+/// back, it is there again. What she carries is a resolution, asked again in the realm she is
+/// in: nothing but her own character atom is ever written, and her carries atom never changes.
+#[test]
+fn a_traveler_walks_from_the_forge_to_the_garden_and_back_keeping_what_she_carries() {
+    let h = Host::travel();
+    let before = h.snapshot();
+    assert_eq!(inventory(&h), BOTH);
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:go north").unwrap(),
+        "You go north, to the glade."
+    );
+    assert_eq!(inventory(&h), BOTH);
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:go west").unwrap(),
+        "You go west, to the garden. The blaster stays behind in the grove."
+    );
+    assert_eq!(
+        h.play("source urn:resmud:character:id:alice:place")
+            .unwrap(),
+        "garden"
+    );
+    only_alice_changed(&before, &h.snapshot());
+    // In the garden the blaster is not there: not in her inventory, her look, a look at its
+    // name or a drop of it.
+    assert_eq!(
+        inventory(&h),
+        "You carry the lamp. A brass lamp, dull with age."
+    );
+    let look = h.play("source urn:resmud:look").unwrap();
+    assert!(
+        look.ends_with("\nYou carry the lamp. A brass lamp, dull with age."),
+        "{look}"
+    );
+    assert!(!look.contains("blaster"), "{look}");
+    let looked = h.play("source urn:resmud:look:name:blaster");
+    assert!(
+        matches!(looked, Err(resmud::ikigai_core::Error::NotFound(_))),
+        "{looked:?}"
+    );
+    assert_eq!(said(&looked), "You see no blaster here.");
+    // The lamp, admitted here, is still seen by name.
+    assert_eq!(
+        h.play("source urn:resmud:look:name:lamp").unwrap(),
+        "A brass lamp, dull with age."
+    );
+    let held = h.snapshot();
+    let dropped = h.play("sink urn:resmud:verb:name:drop blaster");
+    assert!(
+        matches!(dropped, Err(resmud::ikigai_core::Error::Conflict(_))),
+        "{dropped:?}"
+    );
+    assert_eq!(
+        said(&dropped),
+        "You do not carry the blaster: look to see what you carry."
+    );
+    assert_eq!(held, h.snapshot(), "the refused drop wrote something");
+    // Walking back, it is there again.
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:go east").unwrap(),
+        "You go east, to the glade."
+    );
+    assert_eq!(inventory(&h), BOTH);
+    let after = h.snapshot();
+    only_alice_changed(&before, &after);
+    assert_eq!(
+        String::from_utf8_lossy(&after[&PathBuf::from("carries/alice.ttl")]),
+        alice_carrying(&["lamp", "blaster"]),
+        "her carries atom changed"
+    );
+}
+
+/// A sword the first realm's customs refuse: an item that says it is a weapon, with a label
+/// and a description, so only customs keep it out of a room's text.
+const SWORD: &str = "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+                     @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                     <urn:resmud:thing:id:sword> a rm:Item , rm:Weapon ;\n    \
+                     rdfs:label \"sword\" ;\n    \
+                     rm:description \"A short sword, notched along one edge.\" .\n";
+
+/// A thing a realm refuses that lies in one of its rooms (put there by hand, as no move of the
+/// game's could) is not in that room's text, is not seen by its name, and cannot be taken
+/// there: it is refused exactly as a thing that is not here, and nothing is written.
+#[test]
+fn a_thing_the_realm_refuses_is_not_in_its_rooms_and_cannot_be_taken() {
+    let h = Host::traveling("garden", &[], |base| {
+        std::fs::write(base.join("realm/first/thing/sword.ttl"), SWORD).unwrap();
+        let list = base.join("realm/first/world.txt");
+        let mut world = std::fs::read_to_string(&list).unwrap();
+        world.push_str("urn:resmud:thing:id:sword\n");
+        std::fs::write(list, world).unwrap();
+        std::fs::write(
+            base.join("realm/first/content/garden.ttl"),
+            "@prefix rms:  <https://iriref.org/resmud/space#> .\n\
+             <urn:resmud:room:id:garden> rms:contains <urn:resmud:thing:id:lamp> , \
+             <urn:resmud:thing:id:sword> , <urn:resmud:thing:id:blaster> .\n",
+        )
+        .unwrap();
+    });
+    // The realm's customs do refuse both, so what follows is customs at work, not a thing
+    // the room's text would not show anyway.
+    for thing in ["sword", "blaster"] {
+        let customs = h
+            .play(&format!(
+                "source urn:resmud:realm:id:first:customs:thing:id:{thing}"
+            ))
+            .unwrap();
+        assert!(customs.contains("refusal"), "{thing}: {customs}");
+    }
+    assert_eq!(
+        h.play("source urn:resmud:room:id:garden:content:line")
+            .unwrap(),
+        "You see the lamp. A brass lamp, dull with age."
+    );
+    let look = h.play("source urn:resmud:look").unwrap();
+    assert!(
+        !look.contains("sword") && !look.contains("blaster"),
+        "{look}"
+    );
+    let before = h.snapshot();
+    for thing in ["sword", "blaster"] {
+        let looked = h.play(&format!("source urn:resmud:look:name:{thing}"));
+        assert_eq!(said(&looked), format!("You see no {thing} here."));
+        let taken = h.play(&format!("sink urn:resmud:verb:name:take {thing}"));
+        assert!(
+            matches!(taken, Err(resmud::ikigai_core::Error::Conflict(_))),
+            "{taken:?}"
+        );
+        assert_eq!(
+            said(&taken),
+            format!("The {thing} is not here: look to see what is in the garden.")
+        );
+        assert_eq!(before, h.snapshot(), "the refused take wrote something");
+    }
+    // The lamp, which the realm admits, is taken as ever.
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:take lamp").unwrap(),
+        "You take the lamp."
+    );
+}
+
+/// When the destination's customs cannot judge what she carries (here, the first realm's
+/// shapes are not something the check can read at all), the crossing is refused before any
+/// write: an error is never an admission, and never a thing left behind either.
+#[test]
+fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
+    let h = Host::traveling("glade", &["lamp", "blaster"], |base| {
+        std::fs::write(
+            base.join("realm/first/shape.ttl"),
+            "this is not Turtle, so no check can read these shapes <\n",
+        )
+        .unwrap();
+    });
+    west_is_refused(
+        &h,
+        "You cannot go west: the first realm could not judge what you carry, so you did not go: try again.",
+    );
+    assert_eq!(inventory(&h), BOTH);
+}
+
 /// Rewrite the copy of `rel` (relative to the base) by replacing `from` with `to`, which must
 /// be there.
 fn edit(base: &std::path::Path, rel: &str, from: &str, to: &str) {
@@ -421,31 +594,19 @@ fn a_portal_cannot_be_written_from_play() {
     );
 }
 
-/// Two crossings by one traveler at once (D-08): from the glade, carrying the lamp, `go
-/// west` (into the garden) and `go south` (into the smithy), released together, each round in
-/// a fresh world. Each attempt judges the whole border from one read of her atom and writes
-/// with `if-match`, so a crossing that lost the race is judged again from where the other put
-/// her. Neither the garden nor the smithy has a way on that the other bearing names, so at
-/// most one may answer success, she ends where it took her (or in the glade if neither did),
-/// the other is refused in plain words, and no file but her atom changes.
-#[test]
-fn two_crossings_by_one_traveler_at_once_never_skip_a_border() {
+/// Two crossings by one traveler at once (D-08): from the glade, carrying `things`, `go west`
+/// (into the garden) and `go south` (into the smithy), released together, each round in a
+/// fresh world. Each attempt judges the whole border from one read of her atom and writes with
+/// `if-match`, so a crossing that lost the race is judged again from where the other put her.
+/// Neither the garden nor the smithy has a way on that the other bearing names, so at most one
+/// may answer success, with its whole answer (`lines`: the line, the answer, where it takes
+/// her), she ends where it took her (or in the glade if neither did), the other is refused in
+/// plain words, and no file but her atom changes.
+fn two_crossings_at_once(things: &[&str], lines: [(&str, &str, &str); 2]) {
     use futures::executor::block_on;
     use std::sync::{Arc, Barrier};
-    let lines = [
-        (
-            "sink urn:resmud:verb:name:go west",
-            "You go west, to the garden.",
-            "garden",
-        ),
-        (
-            "sink urn:resmud:verb:name:go south",
-            "You go south, to the smithy.",
-            "smithy",
-        ),
-    ];
     for round in 0..8 {
-        let h = Host::traveling("glade", &["lamp"], |_| {});
+        let h = Host::traveling("glade", things, |_| {});
         let alice = h.alice();
         let before = h.snapshot();
         let barrier = Arc::new(Barrier::new(lines.len()));
@@ -503,4 +664,46 @@ fn two_crossings_by_one_traveler_at_once_never_skip_a_border() {
         }
         only_alice_changed(&before, &h.snapshot());
     }
+}
+
+/// Two crossings by one traveler at once, carrying the lamp: [`two_crossings_at_once`].
+#[test]
+fn two_crossings_by_one_traveler_at_once_never_skip_a_border() {
+    two_crossings_at_once(
+        &["lamp"],
+        [
+            (
+                "sink urn:resmud:verb:name:go west",
+                "You go west, to the garden.",
+                "garden",
+            ),
+            (
+                "sink urn:resmud:verb:name:go south",
+                "You go south, to the smithy.",
+                "smithy",
+            ),
+        ],
+    );
+}
+
+/// The same race carrying the lamp and the blaster: the garden's customs refuse the blaster,
+/// so the winning west crossing must also say, whole, that it stays behind, and no attempt may
+/// skip saying it. Her carries atom never changes (`only_alice_changed`).
+#[test]
+fn two_crossings_carrying_the_blaster_at_once_never_skip_a_border() {
+    two_crossings_at_once(
+        &["lamp", "blaster"],
+        [
+            (
+                "sink urn:resmud:verb:name:go west",
+                "You go west, to the garden. The blaster stays behind in the grove.",
+                "garden",
+            ),
+            (
+                "sink urn:resmud:verb:name:go south",
+                "You go south, to the smithy.",
+                "smithy",
+            ),
+        ],
+    );
 }
