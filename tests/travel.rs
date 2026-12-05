@@ -832,6 +832,46 @@ fn a_golem_that_does_no_damage_crosses_into_the_garden() {
     );
 }
 
+/// CR-01 (phase 4 review), for the traveler herself: a golem whose own atom makes itself a
+/// subproperty of rdf:type and says, by that property alone, that it is a melee weapon. By
+/// RDFS it is a weapon, so the garden refuses it in the shape's own words, as it refuses the
+/// golem that does damage, and nothing is written.
+#[test]
+fn a_golem_that_says_what_it_is_through_its_own_word_for_type_is_refused_at_the_garden() {
+    let h = Host::traveling("glade", &[], |base| {
+        std::fs::write(
+            base.join("character/golem.ttl"),
+            "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+             @prefix rms:  <https://iriref.org/resmud/space#> .\n\
+             @prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+             @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n\
+             <urn:resmud:character:id:golem> a rm:Character ;\n    \
+             rdfs:label \"war golem\" ;\n    \
+             rm:description \"A war golem of riveted iron.\" ;\n    \
+             rdfs:subPropertyOf rdf:type ;\n    \
+             <urn:resmud:character:id:golem> rm:MeleeWeapon .\n\n\
+             <urn:resmud:room:id:glade> rms:contains <urn:resmud:character:id:golem> .\n",
+        )
+        .unwrap();
+        std::fs::write(
+            base.join("carries/golem.ttl"),
+            "@prefix rm:   <https://iriref.org/resmud/core#> .\n",
+        )
+        .unwrap();
+    });
+    let before = h.everything();
+    let refused = h.play_golem("sink urn:resmud:verb:name:go west");
+    assert!(
+        matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        said(&refused),
+        "You cannot go west: the war golem is a weapon, and the first realm admits none."
+    );
+    assert_eq!(before, h.everything(), "something was written");
+}
+
 // ---- faces (D-02, PLAY-04) ---------------------------------------------------------------
 
 /// What alice carries in the glade, the blaster wearing the grove's face: by label, so the
