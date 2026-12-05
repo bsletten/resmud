@@ -703,6 +703,24 @@ fn listed_under_another_realm_does_not_open() {
 }
 
 #[test]
+fn contents_kept_by_a_realm_that_does_not_hold_the_room_do_not_open() {
+    // IN-05 of the phase 4 review: a stray contents atom for the glade (the grove's room) in
+    // the first realm is what the union would read, and write, for the glade, since the first
+    // realm comes first in host order.
+    let said = not_opened(Host::prepared(&["first", "grove"], |base| {
+        std::fs::write(
+            base.join("realm/first/content/glade.ttl"),
+            "@prefix rms:  <https://iriref.org/resmud/space#> .\n",
+        )
+        .unwrap();
+    }));
+    assert_eq!(
+        said,
+        "The first keeps what the glade contains, but the first holds no glade."
+    );
+}
+
+#[test]
 fn a_thing_no_world_list_names_does_not_open() {
     // D-15: a thing in a realm's directory that no list names would have no home realm, so
     // no realm could ever judge it, and carried across a border it would refuse every
