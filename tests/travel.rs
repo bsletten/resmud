@@ -355,7 +355,8 @@ fn a_raw_read_at_the_door_of_a_thing_the_realm_refuses_answers_as_look_does() {
 /// shapes are not something the check can read at all), the crossing is refused before any
 /// write: an error is never an admission, and never a thing left behind either. Trying again
 /// cannot help, so the sentence never says to (D-15). Customs judge the traveler herself
-/// first, and these shapes cannot judge her either, so it is her it names: what she is.
+/// first, and these shapes cannot judge her either, so it is her it names: what she is. Since
+/// D-17 a realm judges her where she stands too, so one that cannot judge her stops her there.
 #[test]
 fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
     let h = Host::traveling("glade", &["lamp", "blaster"], |base| {
@@ -370,9 +371,9 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
         "You cannot go west: the first realm cannot judge what you are, so you did not go.",
     );
     assert_eq!(inventory(&h), GLADE);
-    // Already in such a realm, nothing it cannot judge is shown or moved: a look at its name
-    // and a drop treat it as not there, and the inventory and the look, which list what the
-    // realm says of each thing, are refused whole rather than shown without its word.
+    // Already in such a realm, it cannot judge her where she stands either (D-17), so she
+    // cannot act there at all: her look, her inventory, a look at a name and a drop are each
+    // refused in words that say so of her, and nothing is shown, moved or written.
     let h = Host::traveling("garden", &["lamp"], |base| {
         std::fs::write(
             base.join("realm/first/shape.ttl"),
@@ -384,20 +385,20 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
     for line in [
         "source urn:resmud:look",
         "source urn:resmud:character:id:alice:inventory",
+        "source urn:resmud:look:name:lamp",
+        "sink urn:resmud:verb:name:drop lamp",
     ] {
+        let refused = h.play(line);
+        assert!(
+            matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+            "{line}: {refused:?}"
+        );
         assert_eq!(
-            said(&h.play(line)),
-            "Something went wrong in the realm: try again, and if it keeps happening, tell the realm's operator."
+            said(&refused),
+            "You cannot act in the garden: the first realm cannot judge what you are.",
+            "{line}"
         );
     }
-    assert_eq!(
-        said(&h.play("source urn:resmud:look:name:lamp")),
-        "You see no lamp here."
-    );
-    assert_eq!(
-        said(&h.play("sink urn:resmud:verb:name:drop lamp")),
-        "You do not carry the lamp: look to see what you carry."
-    );
     assert_eq!(before, h.snapshot(), "something was written");
 }
 
