@@ -181,8 +181,10 @@ What the build now holds, and how:
   Crossing into a realm whose customs refuse a thing she carries is not refused: the thing stays
   behind, she is told so in a sentence, and nothing but her own character atom is written. In
   that realm her inventory, her look and a look at its name do not show it (`You see no blaster
-  here.`), and a drop of it is refused exactly as a drop of a thing she does not carry (`You do
-  not carry the blaster: look to see what you carry.`); walking back into a realm that admits it,
+  here.`), a drop of it is refused exactly as a drop of a thing she does not carry (`You do
+  not carry the blaster: look to see what you carry.`), and a take of it exactly as a take of a
+  thing that is not here (`The blaster is not here: look to see what is in the garden.`), never
+  as a thing she already carries; walking back into a realm that admits it,
   it is there again (`tests/travel.rs`,
   `a_traveler_walks_from_the_forge_to_the_garden_and_back_keeping_what_she_carries`). A thing a
   realm refuses that lies in one of its rooms is not in the room's text and is refused to a take

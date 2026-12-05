@@ -1012,7 +1012,9 @@ pub fn take() -> AsyncFnEndpoint {
                 ))
             };
             if !holds(inv, &here, &name).await? {
-                return Err(if carried {
+                // A thing she carries that the realm she is in does not admit is not in her
+                // hands here (D-07), so it is not here either: never "you already carry it".
+                return Err(if carried && here_admits(inv, &room, &thing).await {
                     Error::Conflict(format!("you already carry the {thing}"))
                 } else {
                     not_here()
