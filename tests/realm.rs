@@ -430,17 +430,9 @@ fn home_realm_of_a_name_no_list_holds_is_not_found() {
         "{refused:?}"
     );
     assert_eq!(said(&refused), "No realm here lists the anvil.");
-    // A thing no list names has no home, so no realm can judge it.
-    let unlisted = Host::prepared(&["forge", "grove"], |base| {
-        std::fs::create_dir_all(base.join("realm/grove/thing")).unwrap();
-        std::fs::write(
-            base.join("realm/grove/thing/pebble.ttl"),
-            "<urn:resmud:thing:id:pebble> <http://www.w3.org/2000/01/rdf-schema#label> \"pebble\" .\n",
-        )
-        .unwrap();
-    })
-    .unwrap();
-    let refused = unlisted.play("source urn:resmud:realm:id:grove:customs:thing:id:pebble");
+    // A thing no list names has no home, so no realm can judge it. (A realm whose directory
+    // holds such a thing does not open: `a_thing_no_world_list_names_does_not_open`.)
+    let refused = host.play("source urn:resmud:realm:id:grove:customs:thing:id:pebble");
     assert_eq!(said(&refused), "No realm here lists the pebble.");
 }
 
@@ -708,6 +700,39 @@ fn listed_under_another_realm_does_not_open() {
         said,
         "The grove's world list names the blaster, which the forge holds."
     );
+}
+
+#[test]
+fn a_thing_no_world_list_names_does_not_open() {
+    // D-15: a thing in a realm's directory that no list names would have no home realm, so
+    // no realm could ever judge it, and carried across a border it would refuse every
+    // crossing. The host refuses to open instead, and names it.
+    let said = not_opened(Host::prepared(&["forge", "grove"], |base| {
+        std::fs::create_dir_all(base.join("realm/grove/thing")).unwrap();
+        std::fs::write(
+            base.join("realm/grove/thing/pebble.ttl"),
+            "<urn:resmud:thing:id:pebble> <http://www.w3.org/2000/01/rdf-schema#label> \"pebble\" .\n",
+        )
+        .unwrap();
+    }));
+    assert_eq!(
+        said,
+        "The grove holds the pebble, but no world list names it, so it would have no home realm."
+    );
+    // Listed in its own realm's list, the same pebble opens.
+    Host::prepared(&["forge", "grove"], |base| {
+        std::fs::create_dir_all(base.join("realm/grove/thing")).unwrap();
+        std::fs::write(
+            base.join("realm/grove/thing/pebble.ttl"),
+            "<urn:resmud:thing:id:pebble> <http://www.w3.org/2000/01/rdf-schema#label> \"pebble\" .\n",
+        )
+        .unwrap();
+        let list = base.join("realm/grove/world.txt");
+        let mut world = std::fs::read_to_string(&list).unwrap();
+        world.push_str("urn:resmud:thing:id:pebble\n");
+        std::fs::write(list, world).unwrap();
+    })
+    .unwrap_or_else(|e| panic!("the host did not open: {e:?}"));
 }
 
 #[test]
