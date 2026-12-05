@@ -668,6 +668,68 @@ fn a_traveler_without_the_grant_to_play_is_denied_at_the_border() {
     }
 }
 
+/// A session holding every file grant alice's capability holds, alice's principal, and the one
+/// play scope `play`, in place of `urn:cap:resmud:play`.
+fn alice_with_play_scope(h: &Host, play: &str) -> resmud::ikigai_core::Capability {
+    let mut scopes: Vec<String> = h
+        .alice()
+        .scopes()
+        .unwrap()
+        .iter()
+        .filter(|scope| scope.starts_with("urn:cap:fs:"))
+        .cloned()
+        .collect();
+    scopes.push(play.into());
+    resmud::ikigai_core::Capability::scoped(scopes)
+        .with_principal(&resmud::character_iri("alice"))
+        .unwrap()
+}
+
+/// WR-01 of the phase 4 review, D-13: `go` checks the exact grant to play on every move, not
+/// only at a border. A session holding only a scope whose text begins with the grant's (a
+/// realm-local grant for another realm, or another word that merely starts the same) passes
+/// the declared family floor, and may still not walk from the kitchen to the garden, inside
+/// the first realm: Denied, naming the grant and where she was going, and nothing is written.
+#[test]
+fn a_move_within_a_realm_takes_the_grant_to_play_itself() {
+    for play in [
+        "urn:cap:resmud:play:realm:id:grove",
+        "urn:cap:resmud:play:realm:id:first",
+        "urn:cap:resmud:playback-observer",
+    ] {
+        let h = Host::traveling("kitchen", &["lamp"], |_| {});
+        let session = alice_with_play_scope(&h, play);
+        let before = h.snapshot();
+        let refused = h.play_as(
+            "sink urn:resmud:verb:name:go east",
+            &session,
+            resmud::corridor("alice"),
+        );
+        assert!(
+            matches!(refused, Err(resmud::ikigai_core::Error::Denied(_))),
+            "{play}: {refused:?}"
+        );
+        assert_eq!(
+            said(&refused),
+            "You may not go east: going to the garden takes the grant to play, which this session does not hold.",
+            "{play}"
+        );
+        assert_eq!(before, h.snapshot(), "{play}: something was written");
+    }
+    // The grant to play itself walks.
+    let h = Host::traveling("kitchen", &["lamp"], |_| {});
+    let session = alice_with_play_scope(&h, "urn:cap:resmud:play");
+    assert_eq!(
+        h.play_as(
+            "sink urn:resmud:verb:name:go east",
+            &session,
+            resmud::corridor("alice")
+        )
+        .unwrap(),
+        "You go east, to the garden."
+    );
+}
+
 #[test]
 fn the_grove_to_garden_portal_is_accepted_by_both_realms() {
     let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
