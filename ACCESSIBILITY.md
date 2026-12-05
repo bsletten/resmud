@@ -280,7 +280,10 @@ What the build now holds, and how:
   where `look blaster` describes the wand. A player who reads only the face has no way to learn
   the word that acts. Whether a face should also name the key, or the words should take the
   face's name, is a decision for the travel design, with a portal's own correspondence (its open
-  decision 5); nothing is built for it here.
+  decision 5); nothing is built for it here. A raw line at the door reads a thing's own atom,
+  never its face: in the grove, `source urn:resmud:thing:id:blaster:description` answers the
+  blaster's own description where `look blaster` describes the wand (found by the phase 4
+  review, beside its WR-03). A raw line still reaches only a thing the realm she is in admits.
 - **A take can finish against a place she has left.** A `take` reads where she is, then moves
   the thing. If her own `go` lands between the two, the take can finish against the room she has
   left, and the thing ends up in what she carries in the realm she walked into. Nothing gets past
