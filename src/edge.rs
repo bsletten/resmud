@@ -22,8 +22,9 @@
 //!    2. the way: the one portal (`urn:resmud:portal:id:{portal}`, an atom only the operator
 //!       writes) that both realms' sealed atoms accept (`rml:accepts`, the stored `accepts`)
 //!       and that joins this exit and an exit of the room it leads to (`rml:joins`, the stored
-//!       `joins`). None is `Conflict`; two or more both realms accept are two ways between
-//!       one pair of realms, which opens neither (D-04);
+//!       `joins`). None is `Conflict`; two or more both realms accept that join this pair of
+//!       realms are two ways between one pair of realms, which opens neither (D-04), while
+//!       one that joins another pair, or that nothing serves, is not counted;
 //!    3. what she brings in: the destination's customs over each thing she carries, through
 //!       its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`).
 //!       Only an answer that says `rml:customs` and no `rml:refusal` admits a thing. A thing
@@ -656,12 +657,44 @@ async fn accepted(inv: &Invocation<'_>, realm: &str) -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// Whether the exits `joins` (a portal's `rml:joins`) join realms `here` and `there`: the home
+/// realms of the rooms they are exits of are those two and no other. An exit is a room's by its
+/// name (`urn:resmud:room:id:{room}:exit:…`, the room's own partition). An exit whose room
+/// cannot be told, or whose room has no home realm here, could be this pair's for all the
+/// border can read, so it counts (fail closed: one way too many shuts the border, never opens
+/// a second way).
+async fn joins_pair(inv: &Invocation<'_>, joins: &[String], (here, there): (&str, &str)) -> bool {
+    let mut realms = Vec::new();
+    for exit in joins {
+        let Some(room) = exit
+            .strip_prefix("urn:resmud:room:id:")
+            .and_then(|rest| rest.split_once(':'))
+            .map(|(room, _)| room)
+            .filter(|room| is_key(room))
+        else {
+            return true;
+        };
+        match line_of(inv, &format!("urn:resmud:room:id:{room}:realm")).await {
+            Ok(realm) if is_key(&realm) => realms.push(realm),
+            _ => return true,
+        }
+    }
+    realms.sort();
+    realms.dedup();
+    let mut pair = vec![here.to_string(), there.to_string()];
+    pair.sort();
+    realms == pair
+}
+
 /// The one portal that opens the exit `exit` of a room in realm `here` into room `to` (key
 /// `to_key`) of realm `there`, or the refusal. Both realms must accept it; two or more
-/// portals both realms accept are two ways between one pair of realms, which opens neither
-/// (D-04); and the portal must join `exit` and an exit of `to`, its other side. Everything
-/// here is read from names: the realm atoms (the stored `accepts`), the portal's atom (the
-/// stored `joins`) and the room it leads to (the stored `holds`).
+/// portals both realms accept that join this pair of realms are two ways between one pair of
+/// realms, which opens neither (D-04); and the portal must join `exit` and an exit of `to`,
+/// its other side. A portal both accept that joins another pair, or that nothing serves (an
+/// acceptance of no way at all), is no second way between these two (WR-04 of the phase 4
+/// review: one stray acceptance shut an unrelated border). Everything here is read from
+/// names: the realm atoms (the stored `accepts`), the portals' atoms (the stored `joins`), the
+/// home realms of the rooms they join, and the room it leads to (the stored `holds`).
 async fn portal(
     inv: &Invocation<'_>,
     bearing: &str,
@@ -681,7 +714,27 @@ async fn portal(
         .into_iter()
         .filter(|portal| theirs.contains(portal))
         .collect();
-    if both.len() > 1 {
+    // The ways both accept between this pair of realms, each with the two exits it joins.
+    let mut ways = Vec::new();
+    for portal in both {
+        let joins = match select(
+            inv,
+            ArgRef::Reference(iri("urn:resmud:query:id:joins")),
+            &portal,
+            json!({ "subject": uri(&portal) }),
+        )
+        .await
+        {
+            Ok(joins) => joins,
+            // Nothing serves it: accepted, but no way at all.
+            Err(Error::NotFound(_) | Error::Unresolved(_)) => continue,
+            Err(_) => return Err(shut()),
+        };
+        if joins_pair(inv, &joins, (here, there)).await {
+            ways.push(joins);
+        }
+    }
+    if ways.len() > 1 {
         let (here, there) = (
             crate::customs::said(inv, here).await,
             crate::customs::said(inv, there).await,
@@ -691,18 +744,10 @@ async fn portal(
             format!("more than one way joins {here} and {there}, so neither is open"),
         ));
     }
-    let Some(portal) = both.first() else {
+    // The two exits the one way joins: this one, and one of the room it leads to.
+    let Some(joins) = ways.first() else {
         return Err(shut());
     };
-    // The two exits the portal joins: this one, and one of the room it leads to.
-    let joins = select(
-        inv,
-        ArgRef::Reference(iri("urn:resmud:query:id:joins")),
-        portal,
-        json!({ "subject": uri(portal) }),
-    )
-    .await
-    .map_err(|_| shut())?;
     let other = match joins.as_slice() {
         [a, b] if a == exit => b,
         [a, b] if b == exit => a,
