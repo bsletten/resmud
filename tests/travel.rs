@@ -459,6 +459,75 @@ fn two_accepted_ways_between_one_pair_of_realms_open_neither() {
         &h,
         "You cannot go west: more than one way joins the grove and the first realm, so neither is open.",
     );
+    // D-04 is about one pair of realms, not one exit: a second accepted way between the grove
+    // and the first realm, through two other exits, shuts this one too.
+    let h = Host::traveling("glade", &["lamp"], |base| {
+        std::fs::write(
+            base.join("portal/glade-kitchen.ttl"),
+            "@prefix rml: <urn:resmud:term:name:> .\n\
+             <urn:resmud:portal:id:glade-kitchen> a rml:Portal ;\n    \
+             rml:joins <urn:resmud:room:id:glade:exit:bearing:up> ,\n              \
+             <urn:resmud:room:id:kitchen:exit:bearing:down> .\n",
+        )
+        .unwrap();
+        for realm in ["first", "grove"] {
+            edit(
+                base,
+                &format!("realm/{realm}/realm.ttl"),
+                "<urn:resmud:portal:id:grove-garden> ;",
+                "<urn:resmud:portal:id:grove-garden> , <urn:resmud:portal:id:glade-kitchen> ;",
+            );
+        }
+    });
+    west_is_refused(
+        &h,
+        "You cannot go west: more than one way joins the grove and the first realm, so neither is open.",
+    );
+}
+
+/// WR-04 of the phase 4 review: D-04 counts only the accepted ways that join THIS pair of
+/// realms. A portal both realms accept that joins another pair (the forge also accepting the
+/// grove-to-garden portal), or that nothing serves (both accepting a portal with no file), is
+/// no second way between the forge and the grove, and the way north stays open.
+#[test]
+fn an_accepted_way_between_another_pair_of_realms_does_not_shut_this_one() {
+    for (forge, grove) in [
+        (
+            "<urn:resmud:portal:id:forge-grove> , <urn:resmud:portal:id:grove-garden> ;",
+            None,
+        ),
+        (
+            "<urn:resmud:portal:id:forge-grove> , <urn:resmud:portal:id:nowhere> ;",
+            Some(
+                "<urn:resmud:portal:id:forge-grove> , <urn:resmud:portal:id:grove-garden> , \
+                 <urn:resmud:portal:id:nowhere> ;",
+            ),
+        ),
+    ] {
+        let h = Host::traveling("smithy", &["lamp"], |base| {
+            edit(
+                base,
+                "realm/forge/realm.ttl",
+                "<urn:resmud:portal:id:forge-grove> ;",
+                forge,
+            );
+            if let Some(grove) = grove {
+                edit(
+                    base,
+                    "realm/grove/realm.ttl",
+                    "<urn:resmud:portal:id:forge-grove> , <urn:resmud:portal:id:grove-garden> ;",
+                    grove,
+                );
+            }
+        });
+        let before = h.snapshot();
+        assert_eq!(
+            h.play("sink urn:resmud:verb:name:go north").unwrap(),
+            "You go north, to the glade.",
+            "{forge}"
+        );
+        only_alice_changed(&before, &h.snapshot());
+    }
 }
 
 #[test]
