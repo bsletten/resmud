@@ -31,10 +31,11 @@ const PREFIXES: &str = "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
                         @prefix rms:  <https://iriref.org/resmud/space#> .\n\
                         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n";
 
-/// Write a realm of `rooms` rooms and `things` things under `root`.
-fn generate(root: &Path, rooms: usize, things: usize) {
+/// Write a realm of `rooms` rooms and `things` things under `root`, and alice's atoms beside
+/// `realm/` under `base`.
+fn generate(root: &Path, base: &Path, rooms: usize, things: usize) {
     let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("realm/first");
-    for dir in ["room", "content", "thing", "character", "carries", "author"] {
+    for dir in ["room", "content", "thing", "author"] {
         std::fs::create_dir_all(root.join(dir)).unwrap();
     }
     for file in ["realm.ttl", "shape.ttl", "author/alice.ttl"] {
@@ -86,9 +87,9 @@ fn generate(root: &Path, rooms: usize, things: usize) {
         std::fs::write(root.join(format!("thing/t{t}.ttl")), ttl).unwrap();
         world.push_str(&format!("urn:resmud:thing:id:t{t}\n"));
     }
-    std::fs::write(root.join("carries/alice.ttl"), PREFIXES).unwrap();
+    std::fs::write(base.join("carries/alice.ttl"), PREFIXES).unwrap();
     std::fs::write(
-        root.join("character/alice.ttl"),
+        base.join("character/alice.ttl"),
         format!(
             "{PREFIXES}<urn:resmud:character:id:alice> a rm:Character ;\n    \
              rdfs:label \"Alice\" ;\n    rm:description \"A traveler.\" .\n\n\
@@ -160,11 +161,11 @@ fn measure(label: &str, w: &World, rounds: usize) {
 fn a_look_after_a_move_in_a_generated_realm() {
     // The kernel as a host builds it, with ikigai-core's default cache bound (4096 entries),
     // which a scan of every room can overflow, so some of what is measured is eviction.
-    let w = World::prepared(|root| generate(root, ROOMS, THINGS));
+    let w = World::prepared(|root, base| generate(root, base, ROOMS, THINGS));
     measure("default cache bound", &w, 9);
     // The same realm on a kernel whose cache evicts nothing, so what is measured is only what
     // a move's cut threads recompute.
-    let mut w = World::prepared(|root| generate(root, ROOMS, THINGS));
+    let mut w = World::prepared(|root, base| generate(root, base, ROOMS, THINGS));
     w.kernel = Arc::new(
         resmud::kernel(&w.realm, vec![])
             .unwrap()

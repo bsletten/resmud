@@ -2,19 +2,46 @@
 # an inventory is said the same way every time (resmud#58). The query adapter joins the rows
 # with a space (`separator`), into one line. A character carrying nothing answers one row
 # saying so. The order is the outer ORDER BY's, the one order SPARQL promises.
+#
+# A thing is said only when the customs of the realm the character is in (`?realm`, among the
+# graphs `carries-graph` lists) admit it: an answer that says `rml:customs` for that realm and
+# no `rml:refusal` (D-07). A thing that realm refuses is not there for her here, and is there
+# again in a realm that admits it: what she carries is asked again where she is, and nothing
+# is written. She carries nothing here when nothing she carries is admitted.
+#
+# A thing is said by its face in that realm (`rml:face`, `…:face:thing:id:{thing}`, D-02): its
+# own label and description at home, and the realm's words for what it is elsewhere. The
+# label is the face's, and so is the order. Only the face the realm computes counts, and only
+# its words in that face's own graph (D-18): the thing's own atom is among the graphs too, and
+# a face it names, or words of its own about the realm's face, are never said.
 PREFIX rm:   <https://iriref.org/resmud/core#>
+PREFIX rml:  <urn:resmud:term:name:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?line ?subject WHERE {
+SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rm:carries ?item .
-    ?item rdfs:label ?label ; rm:description ?description .
+    ?item rml:customs ?realm .
+    BIND(IRI(CONCAT(STR(?realm), ":face:thing:id:", STRAFTER(STR(?item), "urn:resmud:thing:id:")))
+         AS ?face)
+    GRAPH ?face {
+      ?item rml:face ?face .
+      ?face rml:in ?realm ; rdfs:label ?label ; rm:description ?description .
+    }
+    FILTER NOT EXISTS { ?item rml:refusal ?refusal }
     BIND(CONCAT("You carry the ", ?label, ". ", ?description) AS ?line)
   }
   UNION
   {
     FILTER NOT EXISTS {
       ?subject rm:carries ?any .
-      ?any rdfs:label ?anyLabel ; rm:description ?anyDescription .
+      ?any rml:customs ?realm .
+      BIND(IRI(CONCAT(STR(?realm), ":face:thing:id:", STRAFTER(STR(?any), "urn:resmud:thing:id:")))
+           AS ?anyFace)
+      GRAPH ?anyFace {
+        ?any rml:face ?anyFace .
+        ?anyFace rml:in ?realm ; rdfs:label ?anyLabel ; rm:description ?anyDescription .
+      }
+      FILTER NOT EXISTS { ?any rml:refusal ?anyRefusal }
     }
     BIND("You carry nothing." AS ?line)
   }

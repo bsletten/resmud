@@ -1,0 +1,21 @@
+# The grove's one room. Its south exit leads out of the grove, into the forge's smithy, by the
+# portal forge-grove (portal/forge-grove.ttl); its west exit into the first realm's garden, by
+# the portal grove-garden (portal/grove-garden.ttl). Each portal is accepted by both realms
+# it joins.
+@prefix rm:   <https://iriref.org/resmud/core#> .
+@prefix rms:  <https://iriref.org/resmud/space#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:resmud:room:id:glade> a rms:Room ;
+    rdfs:label "glade" ;
+    rm:description "A quiet glade ringed by birches. The light is green and moves with the leaves." ;
+    rms:exit <urn:resmud:room:id:glade:exit:bearing:south> ,
+             <urn:resmud:room:id:glade:exit:bearing:west> .
+
+<urn:resmud:room:id:glade:exit:bearing:south> a rms:Exit ;
+    rms:bearing rms:south ;
+    rms:leadsTo <urn:resmud:room:id:smithy> .
+
+<urn:resmud:room:id:glade:exit:bearing:west> a rms:Exit ;
+    rms:bearing rms:west ;
+    rms:leadsTo <urn:resmud:room:id:garden> .

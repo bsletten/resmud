@@ -38,10 +38,15 @@ in its source; see [What was tested](#what-was-tested-for-this-note).
   add a grant to that session. "The device as a capability, attenuated to one room" therefore
   cannot mean a kernel `Capability` on ikigai-core 0.3; see
   [How it is authorized](#how-it-is-authorized).
-- **Sight is a rule of the game, not a boundary of authority.** A player's door still answers
-  `source urn:resmud:view:room:id:garden` from the kitchen, and a verb a player wrote can rewrite a
-  thing in another room without seeing it. ACCESSIBILITY.md lists the first as a known limitation
-  of the REPL's grammar at the door. Neither is this design's to fix, and both bound what it can
+- **Sight is a boundary for a raw read at the door, and a rule of the game for what a verb
+  writes.** Since resmud#63, a raw `source`, `sink` or `exists` line at a player's door reaches a
+  thing, a room or another character only if the player's `…:sees` lists it, and refuses the rest
+  as `look` does (see [What a raw line can
+  reach](smallest-playable.md#what-a-raw-line-can-reach)). The door reads `…:sees` in the player's
+  corridor, so a corridor that widens what a character sees widens raw reads with it. The gate is
+  the door's (`src/door.rs`): a host that issues on the kernel with a player's capability, outside
+  this door, is not behind it. A verb a player wrote can still rewrite a thing in another room
+  without seeing it. That half is not this design's to fix, and it bounds what this design can
   promise (decision 1).
 
 ## The play
@@ -127,16 +132,19 @@ room". On ikigai-core 0.3 (above) it comes apart into three things, each enforce
 - **Nothing written.** The corridor rebinds a name only `look` reads. `go`, `take`, `drop` and the
   verb runner do not read `…:sees`, so what a device shows gives them nothing to act on.
 
-**A verb must not be able to forge the holding.** Today a plan can place a thing it did not create:
-with the sample author's grant, a verb that says `<kitchen> rms:contains <crystal>` duplicates a
-crystal someone else carries, and `take` gives it to the caller. Holding is only authority if that
+**A verb must not be able to forge the holding.** The runner now refuses, as Conflict and before
+anything is written, a plan that places a thing someone already holds: a verb that says
+`<kitchen> rms:contains <crystal>` while someone carries the crystal does not run (the stored
+`held` query; see smallest-playable.md). Holding is only authority if that
 cannot happen, so the runner gains one check: a plan may not place a thing that a device is held by
 (a device atom exists at that key), and is refused as Denied before anything is written. In a realm
 without devices the check finds nothing.
 
 So a stolen receiver is the receiver's one room, for whoever holds it now, and nothing more.
-What this does not stop is a player typing `source urn:resmud:view:room:id:garden` at the door. That
-reach exists without any device; see decision 1.
+A raw line at the door is held to the same list: since resmud#63 the door judges a raw read by
+`…:sees`, read in the player's corridor, so under this design a raw read of the watched room would
+answer while the device shows it, and not after the receiver leaves the player's hands. No device
+is built, so this is what the design would do, not tested behavior.
 
 ### What is seen, and what is not
 
@@ -231,7 +239,7 @@ extending only `…:sees:graph` changes nothing; a rebinding that reads its own 
 `DepthExceeded`; a fixed device built entirely from compositions and one rebinding adds `look rock`
 and keeps `look lamp`; `take rock` through it is refused and writes nothing; dropping the key shuts
 the view and cuts the cached `sees`; attenuating a player to one file of the realm keeps no scope; a
-door reads another room's text by `source`; a verb places a thing it did not create; a verb rewrites
+door reads another room's text by `source` (resmud#63 has since closed this); a verb places a thing it did not create; a verb rewrites
 a thing in another room.
 
 **Not tested:** binoculars and the aim atom, the gaze atom as the source of the target, the door's
@@ -241,10 +249,12 @@ resource map rather than the spike's corridor, and anything's cost. No person ha
 ## Open: decisions for Brian
 
 1. **Is sight a boundary?** This design makes the camera's grant hold for everything the game
-   offers, and it is a game rule, as #56's is: a `source` line at the door still reads any room.
-   Making it a boundary means closing that reach, and per-room read tokens minted by a door, since
-   narrowing cannot name one room. My lean: build this as a game rule, and take the door's reach as
-   its own item, because it is a limit of the door, not of devices, and nothing here depends on it.
+   offers, and it is a game rule, as #56's is. The door's reach was taken as its own item and
+   closed (resmud#63), so for a raw read at this door sight is now a boundary. What remains is the
+   write side: a verb a player wrote can still rewrite a thing in another room without seeing it,
+   and making sight a boundary there needs per-room tokens minted by a door, since narrowing cannot
+   name one room. My lean is unchanged in kind: build this as a game rule, and take the verb's
+   reach as its own item, because nothing here depends on it.
 2. **Spells.** A spell the brief mentions is a device with no body: authority from something other
    than a held thing. Proposed: leave it out of the first build, because a spell a player publishes
    is a verb granting sight, and that needs a grant of its own (who may write one, what it may

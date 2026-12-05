@@ -1,0 +1,16 @@
+# A portal: one way between two realms, joining one exit in each (rml:joins), each an ordinary
+# rms:Exit whose rms:leadsTo names a room in the other realm. This one joins the forge's
+# smithy, going north, and the grove's glade, going south.
+#
+# The operator writes portals, and nothing in play can: there is no grant to write one from
+# play in this build (decisions 4 to 7 of docs/design/travel.md stay open), the runner seals
+# every name under urn:resmud:portal:, and no player's capability writes portal/. A portal
+# does nothing until both realms it joins accept it (rml:accepts in each realm atom).
+@prefix rml:  <urn:resmud:term:name:> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:resmud:portal:id:forge-grove> a rml:Portal ;
+    rdfs:label "the way between the forge and the grove" ;
+    rml:author <urn:resmud:author:id:operator> ;
+    rml:joins <urn:resmud:room:id:smithy:exit:bearing:north> ,
+              <urn:resmud:room:id:glade:exit:bearing:south> .
