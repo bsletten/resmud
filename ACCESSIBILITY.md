@@ -171,7 +171,12 @@ What the build now holds, and how:
   `first_refuses_a_thing_that_only_says_it_does_damage`). A customs line is held to the same rule
   as a refusal: plain words, checked with `resmud::is_plain`. A realm that cannot judge a thing
   says so in words and never admits it (`The forge cannot judge the blaster: its way to reason
-  cannot be read.`).
+  cannot be read.`). That includes a thing described in words its reasoning cannot follow, such
+  as a property of its own made a kind of subclass, which could hide that it is a weapon
+  (`The first realm cannot judge the stick: it is described in words its way to reason cannot
+  follow.`; `customs_closed_for_schema_the_four_rules_cannot_follow`); a thing that says what it
+  is through its own word for "is a" is followed, and refused as a weapon when it is one
+  (`entailment_rdfs9_follows_a_type_said_through_a_subproperty_of_rdf_type`).
 - **A thing a realm refuses is not there in it, and is there again where it is admitted.**
   Crossing into a realm whose customs refuse a thing she carries is not refused: the thing stays
   behind, she is told so in a sentence, and nothing but her own character atom is written. In

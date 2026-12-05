@@ -23,7 +23,10 @@
 //!
 //! **Fail closed.** If the thing's atom, its home realm, the realm's entailment, a vocabulary
 //! or the realm's shapes cannot be read, the answer is an error, never an admission. A shape
-//! the check cannot read refuses every thing, as it refuses every verb.
+//! the check cannot read refuses every thing, as it refuses every verb. So does a graph whose
+//! schema the reasoning says it does not follow (the entailment's `rml:unfollowed`, such as a
+//! property made a subproperty of `rdfs:subClassOf`): what it entailed could stop short of
+//! what the thing is, so the realm cannot judge the thing, and says so.
 
 use std::sync::Arc;
 
@@ -283,6 +286,20 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
     let entailed = construct_confined(inv, entailment, graphs, json!({}))
         .await
         .map_err(|_| unjudged(&who, thing, "its way to reason did not run"))?;
+    // Schema the reasoning says it does not follow (`rml:unfollowed`, see entailment.rq): what
+    // it entailed may stop short of what the thing is, so the thing is not judged at all
+    // (CR-01 of the phase 4 review: a weapon typed through such schema was admitted).
+    let unfollowed = format!("<{LOCAL_VOCABULARY}unfollowed>");
+    if entailed
+        .lines()
+        .any(|line| line.split_whitespace().nth(1) == Some(unfollowed.as_str()))
+    {
+        return Err(unjudged(
+            &who,
+            thing,
+            "it is described in words its way to reason cannot follow",
+        ));
+    }
     let projection = read_text(inv, "urn:resmud:query:id:closure").await?;
     let closure = construct_confined(
         inv,
