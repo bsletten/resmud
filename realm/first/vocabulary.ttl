@@ -1,0 +1,6 @@
+# The first realm's own vocabulary (urn:resmud:realm:id:first:vocabulary): the classes and
+# properties it adds to core, each a subclass or subproperty of a core term, so its entailment
+# reaches core from them. It holds none yet: everything in the first realm is said in core
+# terms (rm:Item, rms:Room). Sealed: no verb may write it.
+@prefix rm:   <https://iriref.org/resmud/core#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .

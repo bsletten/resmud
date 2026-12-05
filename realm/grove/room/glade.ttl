@@ -1,0 +1,8 @@
+# The grove's one room. It has no exit yet: the portals come with the border.
+@prefix rm:   <https://iriref.org/resmud/core#> .
+@prefix rms:  <https://iriref.org/resmud/space#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:resmud:room:id:glade> a rms:Room ;
+    rdfs:label "glade" ;
+    rm:description "A quiet glade ringed by birches. The light is green and moves with the leaves." .

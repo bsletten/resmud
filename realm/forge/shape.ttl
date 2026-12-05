@@ -1,0 +1,35 @@
+# The forge's shapes: what may exist here, and what its customs admit from elsewhere. Only
+# the accessibility floor: every thing, character and room has a text description, so the
+# forge admits anything with one, weapons included. Sealed: no verb may write it. Each
+# sh:message is read by a player, after the thing's name ("the pebble has no description,
+# …"), so it is plain words: no IRI and no prefixed name.
+@prefix rm:   <https://iriref.org/resmud/core#> .
+@prefix rms:  <https://iriref.org/resmud/space#> .
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+
+<urn:resmud:realm:id:forge:shape:item> a sh:NodeShape ;
+    sh:targetClass rm:Item ;
+    sh:property <urn:resmud:realm:id:forge:shape:item:description> .
+
+<urn:resmud:realm:id:forge:shape:item:description>
+    sh:path rm:description ;
+    sh:minCount 1 ;
+    sh:message "has no description, and every thing needs a text description, so give it one" .
+
+<urn:resmud:realm:id:forge:shape:character> a sh:NodeShape ;
+    sh:targetClass rm:Character ;
+    sh:property <urn:resmud:realm:id:forge:shape:character:description> .
+
+<urn:resmud:realm:id:forge:shape:character:description>
+    sh:path rm:description ;
+    sh:minCount 1 ;
+    sh:message "has no description, and every character needs a text description, so give it one" .
+
+<urn:resmud:realm:id:forge:shape:room> a sh:NodeShape ;
+    sh:targetClass rms:Room ;
+    sh:property <urn:resmud:realm:id:forge:shape:room:description> .
+
+<urn:resmud:realm:id:forge:shape:room:description>
+    sh:path rm:description ;
+    sh:minCount 1 ;
+    sh:message "has no description, and every room needs a text description, so give it one" .

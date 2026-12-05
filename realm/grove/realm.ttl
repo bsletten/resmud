@@ -1,0 +1,32 @@
+# The grove's realm atom: its label, the IRI of its shapes, the IRI of the reasoning its
+# customs use (rml:entailment, the same stored query every realm in this build names), and the
+# actions its manifold allows. Sealed: no verb may write it. Each action's label is a line of
+# the affordance list a player reads: plain words, with no angle brackets.
+@prefix rm:   <https://iriref.org/resmud/core#> .
+@prefix rml:  <urn:resmud:term:name:> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:resmud:realm:id:grove> a rm:Realm ;
+    rdfs:label "The grove" ;
+    rml:shapes <urn:resmud:realm:id:grove:shape> ;
+    rml:entailment <urn:resmud:realm:id:grove:entailment> ;
+    rml:allows <urn:resmud:realm:id:grove:action:go> ,
+               <urn:resmud:realm:id:grove:action:take> ,
+               <urn:resmud:realm:id:grove:action:drop> ,
+               <urn:resmud:realm:id:grove:action:verb> .
+
+<urn:resmud:realm:id:grove:action:go>
+    rml:pattern "urn:resmud:verb:name:go" ;
+    rdfs:label "go a direction: walk through an exit (north, south, east, west, up or down)" .
+
+<urn:resmud:realm:id:grove:action:take>
+    rml:pattern "urn:resmud:verb:name:take" ;
+    rdfs:label "take a thing: pick up a thing that is here" .
+
+<urn:resmud:realm:id:grove:action:drop>
+    rml:pattern "urn:resmud:verb:name:drop" ;
+    rdfs:label "drop a thing: put down a thing you carry" .
+
+<urn:resmud:realm:id:grove:action:verb>
+    rml:pattern "urn:resmud:verb:id:{verb}" ;
+    rdfs:label "a verb a player wrote, then a thing: run it on that thing, such as polish lamp" .

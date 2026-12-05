@@ -18,7 +18,7 @@ use resmud::ikigai_core::{Error, Request, Verb};
 /// The `first` realm with one of its files removed.
 fn without(rel: &str) -> World {
     let w = World::new();
-    std::fs::remove_file(w.root().join(rel)).unwrap();
+    std::fs::remove_file(w.path(rel)).unwrap();
     w
 }
 
@@ -228,9 +228,9 @@ fn a_verb_that_creates_a_character_creates_its_carries_atom() {
   ((iri "urn:resmud:character:id:bob") rm:description "A cook."))"#,
     );
     assert_eq!(w.play("sink urn:resmud:verb:id:hire").unwrap(), "You hire.");
-    assert!(w.root().join("character/bob.ttl").exists());
+    assert!(w.path("character/bob.ttl").exists());
     assert!(
-        w.root().join("carries/bob.ttl").exists(),
+        w.path("carries/bob.ttl").exists(),
         "the new character has a carries atom of its own"
     );
     assert!(w
@@ -332,4 +332,210 @@ fn creating_a_room_needs_a_grant_for_its_contents_too() {
     assert!(!w.root().join("room/cellar.ttl").exists());
     assert!(!w.root().join("content/cellar.ttl").exists());
     assert!(!w.file("world.txt").contains("cellar"));
+}
+
+/// A verb that puts the lamp in the garden: a placement, which a verb may make only of a thing
+/// no one else holds.
+const STASH: &str = r#"(graph
+  (prefix (rms "https://iriref.org/resmud/space#"))
+  ((iri "urn:resmud:room:id:garden") rms:contains (iri "urn:resmud:thing:id:lamp")))"#;
+
+/// The refusal for a verb that would place a thing someone holds: it names the thing and the
+/// verb, never who holds it, whom the player may not see.
+const STASH_REFUSED: &str = "The lamp is already somewhere else, so the verb stash does not run.";
+
+/// The atoms of where things are, as they are now.
+fn holdings(w: &World) -> [String; 3] {
+    [
+        w.file("content/kitchen.ttl"),
+        w.file("content/garden.ttl"),
+        w.file("carries/alice.ttl"),
+    ]
+}
+
+#[test]
+fn a_verb_cannot_place_a_thing_that_is_already_in_a_room() {
+    let w = World::new();
+    w.publish("stash", STASH);
+    let before = holdings(&w);
+    let refused = w.play("sink urn:resmud:verb:id:stash");
+    assert!(
+        is(&refused, |e| matches!(e, Error::Conflict(_))),
+        "{refused:?}"
+    );
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert!(resmud::is_plain(&said), "{said}");
+    assert_eq!(said, STASH_REFUSED);
+    assert_eq!(holdings(&w), before, "a refused verb writes nothing");
+}
+
+#[test]
+fn a_verb_cannot_place_a_thing_someone_carries() {
+    let w = World::new();
+    w.publish("stash", STASH);
+    assert_eq!(
+        w.play("sink urn:resmud:verb:name:take lamp").unwrap(),
+        "You take the lamp."
+    );
+    let before = holdings(&w);
+    let refused = w.play("sink urn:resmud:verb:id:stash");
+    assert!(
+        is(&refused, |e| matches!(e, Error::Conflict(_))),
+        "{refused:?}"
+    );
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert!(resmud::is_plain(&said), "{said}");
+    assert_eq!(said, STASH_REFUSED);
+    // Who holds it, and where, is not the player's to learn from a refusal.
+    assert!(!said.contains("alice"), "{said}");
+    assert!(!said.contains("kitchen"), "{said}");
+    assert_eq!(holdings(&w), before, "a refused verb writes nothing");
+}
+
+#[test]
+fn a_verb_can_place_a_thing_where_it_already_is() {
+    let w = World::new();
+    w.publish(
+        "settle",
+        r#"(graph
+  (prefix (rms "https://iriref.org/resmud/space#"))
+  ((iri "urn:resmud:room:id:kitchen") rms:contains (iri "urn:resmud:thing:id:lamp")))"#,
+    );
+    let garden = w.file("content/garden.ttl");
+    assert_eq!(
+        w.play("sink urn:resmud:verb:id:settle").unwrap(),
+        "You settle."
+    );
+    // Not a second holding: the kitchen already lists the lamp, and lists it once.
+    assert_eq!(
+        w.file("content/kitchen.ttl")
+            .matches("urn:resmud:thing:id:lamp")
+            .count(),
+        1
+    );
+    assert_eq!(w.file("content/garden.ttl"), garden);
+    assert!(!w
+        .file("carries/alice.ttl")
+        .contains("urn:resmud:thing:id:lamp"));
+}
+
+#[test]
+fn a_character_a_verb_creates_is_written_outside_every_realm() {
+    // A character belongs to no realm (travel decision 1), so the atoms a verb creates for
+    // one are written beside `realm/`, never under the realm's own directory.
+    let w = World::new();
+    grant(&w, &["character", "carries"]);
+    w.publish(
+        "hire",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:character:id:bob") a rm:Character)
+  ((iri "urn:resmud:character:id:bob") rdfs:label "Bob")
+  ((iri "urn:resmud:character:id:bob") rm:description "A cook."))"#,
+    );
+    assert_eq!(w.play("sink urn:resmud:verb:id:hire").unwrap(), "You hire.");
+    assert!(w.base().join("character/bob.ttl").exists());
+    assert!(w.base().join("carries/bob.ttl").exists());
+    assert!(!w.root().join("character/bob.ttl").exists());
+    assert!(!w.root().join("carries/bob.ttl").exists());
+}
+
+/// A verb that puts one thing it is run on in two rooms at once.
+const SCATTER: &str = r#"(graph
+  (prefix (rms "https://iriref.org/resmud/space#"))
+  ((iri "urn:resmud:room:id:kitchen") rms:contains (iri "urn:resmud:argument:name:target"))
+  ((iri "urn:resmud:room:id:garden") rms:contains (iri "urn:resmud:argument:name:target")))"#;
+
+#[test]
+fn a_verb_cannot_place_one_thing_in_two_places() {
+    let w = World::new();
+    // A pebble no one holds yet, so nothing but the plan itself places it.
+    std::fs::write(
+        w.root().join("thing/pebble.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <urn:resmud:thing:id:pebble> a rm:Item ; rdfs:label \"pebble\" ;\n    \
+         rm:description \"A smooth grey pebble.\" .\n",
+    )
+    .unwrap();
+    w.publish("scatter", SCATTER);
+    let before = holdings(&w);
+    let refused = w.play("sink urn:resmud:verb:id:scatter pebble");
+    assert!(
+        is(&refused, |e| matches!(e, Error::Conflict(_))),
+        "{refused:?}"
+    );
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert!(resmud::is_plain(&said), "{said}");
+    assert_eq!(
+        said,
+        "The verb scatter would put the pebble in two places, so it does not run."
+    );
+    assert_eq!(holdings(&w), before, "a refused verb writes nothing");
+}
+
+#[test]
+fn a_verb_that_creates_a_thing_cannot_place_it_twice() {
+    let w = World::new();
+    w.publish(
+        "forge-twice",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rms "https://iriref.org/resmud/space#")
+          (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:thing:id:coin") a rm:Item)
+  ((iri "urn:resmud:thing:id:coin") rdfs:label "coin")
+  ((iri "urn:resmud:thing:id:coin") rm:description "A bent copper coin.")
+  ((iri "urn:resmud:room:id:kitchen") rms:contains (iri "urn:resmud:thing:id:coin"))
+  ((iri "urn:resmud:room:id:garden") rms:contains (iri "urn:resmud:thing:id:coin")))"#,
+    );
+    let before = holdings(&w);
+    let refused = w.play("sink urn:resmud:verb:id:forge-twice");
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert_eq!(
+        said,
+        "The verb forge-twice would put the coin in two places, so it does not run."
+    );
+    assert_eq!(holdings(&w), before, "a refused verb writes nothing");
+    assert!(!w.root().join("thing/coin.ttl").exists());
+}
+
+#[test]
+fn a_verb_cannot_place_a_thing_a_character_the_world_does_not_list_carries() {
+    let w = World::new();
+    // Bob, written by hand: his atoms are there, but the world's list does not name them.
+    std::fs::write(
+        w.path("character/bob.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+         @prefix rms: <https://iriref.org/resmud/space#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <urn:resmud:character:id:bob> a rm:Character ; rdfs:label \"Bob\" ;\n    \
+         rm:description \"A cook.\" .\n\
+         <urn:resmud:room:id:kitchen> rms:contains <urn:resmud:character:id:bob> .\n",
+    )
+    .unwrap();
+    std::fs::write(
+        w.path("carries/bob.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n",
+    )
+    .unwrap();
+    assert!(!w.file("world.txt").contains("bob"));
+    let bob = resmud::player(&w.realm, "bob");
+    assert_eq!(
+        w.play_as(
+            "sink urn:resmud:verb:name:take lamp",
+            &bob,
+            resmud::corridor("bob")
+        )
+        .unwrap(),
+        "You take the lamp."
+    );
+    w.publish("stash", STASH);
+    let garden = w.file("content/garden.ttl");
+    let refused = w.play("sink urn:resmud:verb:id:stash");
+    let said = resmud::refusal(refused.as_ref().unwrap_err());
+    assert_eq!(said, STASH_REFUSED);
+    assert_eq!(w.file("content/garden.ttl"), garden);
+    assert!(w
+        .file("carries/bob.ttl")
+        .contains("urn:resmud:thing:id:lamp"));
 }

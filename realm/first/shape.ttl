@@ -32,3 +32,22 @@
     sh:path rm:description ;
     sh:minCount 1 ;
     sh:message "has no description, and every room needs a text description, so give it one" .
+
+# ---- customs: what this realm admits ----
+#
+# Everything above this line is the realm's floor. Below it are the first realm's customs:
+# what it refuses, wherever a thing comes from. The test harness keeps the floor and leaves
+# these out when a test brings shapes of its own (tests/common/mod.rs, `World::with_shapes`),
+# so this line must stay as it is.
+#
+# The first realm is a garden: it admits no weapon. The rule names a core class, rm:Weapon,
+# never a realm's own word for one, so a border never needs another realm's dialect
+# (travel.md). At customs it judges what a thing IS, by its closure in this realm (RDFS over
+# the thing's atom and the vocabularies), so the forge's blaster, an energy lance that never
+# says it is a weapon, is refused, and so is a club that only says it does damage. The verb
+# runner reads a verb's atom as written, with no entailment, so there it refuses a thing that
+# says it is a weapon, and not one that only does damage.
+<urn:resmud:realm:id:first:shape:peace> a sh:NodeShape ;
+    sh:targetClass rm:Weapon ;
+    sh:not [ sh:class rm:Weapon ] ;
+    sh:message "is a weapon, and the first realm admits none" .
