@@ -202,12 +202,13 @@ One test walks it through on the text face:
    to accept its first border. That is one concrete instance of genesis, your open problem of who
    mints the first grant without a root account.
 8. **Legislation is read when the host starts.** A realm's atom (what it accepts), its shapes,
-   its vocabulary and the portals are written only by the operator, outside the kernel, and the
-   kernel keeps what it read of them until a write through the kernel cuts it, which none ever
-   makes. So a change to legislation takes effect only when the host restarts: un-accepting a
-   portal while the host runs leaves it open (WR-05 of the phase 4 review, observed in a probe).
-   This build documents that and builds nothing for it: changing legislation outside the kernel
-   means restarting the host. The choices: read legislation uncacheable (customs answers then
-   stop being cached, the cost 04-04 avoided); give the operator a way through the kernel, such
-   as a reload that cuts those files' threads; or keep restart as the rule. Which one fits how
-   a realm's politics will change its laws?
+   its vocabulary, its face and the portals are written only by the operator, outside the
+   kernel, and the kernel keeps what it read of them until a write through the kernel cuts it,
+   which none ever makes. So a change to legislation takes effect only when the host restarts:
+   un-accepting a portal while the host runs leaves it open (WR-05 of the phase 4 review,
+   observed in a probe), and so does an edited face. This build documents that and builds
+   nothing for it: changing legislation outside the kernel means restarting the host. The
+   choices: read legislation uncacheable (customs answers then stop being cached, the cost 04-04
+   avoided); give the operator a way through the kernel, such as a reload that cuts those files'
+   threads; or keep restart as the rule. Which one fits how a realm's politics will change its
+   laws?

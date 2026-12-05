@@ -826,8 +826,8 @@ pub fn kernel(realm: &Realm, extra: Vec<Arc<dyn Space>>) -> Result<Kernel, Decla
 /// hold the room. Those are read once, here; nothing in play writes a world list in a host of
 /// several realms, so they hold for as long as it runs.
 ///
-/// **Legislation is read when the host starts.** A realm's atom, shapes and vocabulary, and
-/// the portals, are written only by the operator, outside the kernel, and their reads are
+/// **Legislation is read when the host starts.** A realm's atom, shapes, vocabulary and face,
+/// and the portals, are written only by the operator, outside the kernel, and their reads are
 /// kept until a write through the kernel cuts them, which none ever makes. So changing them
 /// means restarting the host: a portal un-accepted while it runs stays open until then (WR-05 of
 /// the phase 4 review, decision 8 of docs/design/travel.md, open).
