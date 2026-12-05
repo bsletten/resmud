@@ -63,7 +63,7 @@ Names follow `smallest-playable.md`: singular, the type first, partitioned by a 
 | closure | `urn:resmud:thing:id:{thing}:core` | composition | the stored `core` CONSTRUCT: the thing's atom plus its RDFS closure (rdfs2 domain, rdfs3 range, rdfs9 subclass, rdfs7 subproperty) over core and the thing's home vocabulary, **projected to core terms**. This is the hub |
 | customs | `urn:resmud:realm:id:{realm}:customs:thing:id:{thing}` | composition | the realm's shapes run over the thing's closure alone (the confined corridor the verb runner already uses). Answers admitted or refused, with the shape's message |
 | face | `urn:resmud:realm:id:{realm}:face:thing:id:{thing}` | **transreption** | the thing's closure presented in the realm: the joining portal's correspondence if it names the thing's class, else the realm's default face for its core class, else the thing as it is. Golden-threaded from the thing's atom, the portal and the realm face |
-| place | `urn:resmud:character:id:{character}:place` | composition; in a host of several realms, **code** | the room the character's own atom places her in. In a host of several realms it is answered only where that room's realm admits her, by its customs over her own closure, as at a border (D-17), and is a refusal otherwise. Every way she plays reads it first, so a realm judges her where she stands, not only where she crosses. Code because it says no |
+| place | `urn:resmud:character:id:{character}:place` | composition; in a host of several realms, **code** | the room the character's own atom places her in. In a host of several realms it is answered only where that room's realm admits her, by its customs over her own closure, as at a border (D-17), and is a refusal otherwise. Every way she plays but `go` reads it first, so a realm judges her where she stands, not only where she crosses. `go` reads where she stands from her own atom, by the stored `place` query, and is judged at the border of the realm she goes into (D-19, decision 9). Code because it says no |
 | inventory | `urn:resmud:character:id:{character}:inventory` | composition | changes: what the character carries, each through **its own realm's** customs and then its face. A refused thing does not appear. Nothing is written |
 | room text | `urn:resmud:view:room:id:{room}` | composition | changes the same way: every thing in the room is shown by its face in the room's realm |
 | go | `urn:resmud:verb:name:go` | **Sink edge** (code) | gains the border: when an exit's `rms:leadsTo` is a room in another realm, it checks the joining portal is accepted by both realms, runs the traveler's own customs, and then writes **one** atom, the character's, as today. Its answer names what stayed behind |
@@ -146,7 +146,7 @@ always there, and a portal can only be more specific within the destination's ow
 |---|---|
 | `go` through an exit whose portal either realm does not accept | **Conflict**: the state says no |
 | a traveler whose own closure the destination's customs refuse | **Conflict**, with the shape's message: "you cannot go west: the garden admits no weapons, and you are one" |
-| a character the realm she stands in refuses, or cannot judge (a host of several realms) | **Conflict**, before she does anything, with the shape's message: "you cannot act in the garden: the war golem is a weapon, and the first realm admits none" (D-17) |
+| a character the realm she stands in refuses, or cannot judge (a host of several realms) | **Conflict**, before she does anything but `go`, with the shape's message: "you cannot act in the garden: the war golem is a weapon, and the first realm admits none" (D-17). `go` is not refused there: a traveler can always leave, and the realm she goes into judges her at its border (D-19) |
 | a carried thing the destination refuses | **not a refusal.** `go` succeeds, and says "the blaster stays behind in the grove" |
 | a portal written with a correspondence that reclassifies | **InvalidArgument**, naming the entry |
 | a correspondence naming a class the destination does not define | **InvalidArgument** |
@@ -214,10 +214,15 @@ One test walks it through on the text face:
    avoided); give the operator a way through the kernel, such as a reload that cuts those files'
    threads; or keep restart as the rule. Which one fits how a realm's politics will change its
    laws?
-9. **A character refused where she stands.** A realm judges a character where she stands before
-   she plays, not only at a border (D-17, after the phase 4 security audit), so one that stands
-   in a realm whose customs refuse her, however she came to be there, cannot act there at all,
-   leaving included, until the operator moves her. A border never lets such a character in, so
-   this holds a character the realm never admitted, or one its laws have since changed to
-   refuse; decision 1 ("no realm can hold a character hostage") still holds for every traveler
-   the realm admits. The other choice is to let her `go` out and nothing else. Which fits?
+9. **A character refused where she stands.** **Decided by Matt on 2026-12-05 (D-19), proposed to
+   you in resmud#27, and built: she may `go`, and do nothing else.** A realm judges a character
+   where she stands before she plays, not only at a border (D-17, after the phase 4 security
+   audit), so one that stands in a realm whose customs refuse her, however she came to be there
+   (a realm that never admitted her, or one whose laws have since changed to refuse her), cannot
+   look, see, read her inventory, take or drop there. As first built she could not go either,
+   and stayed until the operator moved her, which broke decision 1: no realm can hold a
+   character hostage. So `go` alone is not judged where she stands. A way that stays in that
+   realm has no border and is walked as any is, since she may have to cross the realm to reach a
+   way out of it; a way out is judged at the border of the realm it leads into, as every
+   crossing is, so leaving never carries her into a realm that refuses her. If you would rather
+   she go only across a border, or stay until the operator moves her, say so.
