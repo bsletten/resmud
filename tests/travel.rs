@@ -180,6 +180,45 @@ fn a_traveler_walks_from_the_forge_to_the_garden_and_back_keeping_what_she_carri
     );
 }
 
+/// The rod of CR-01 (phase 4 review): a forge thing that makes itself a subproperty of rdf:type
+/// and says it is a ranged weapon by that property alone, in the forge's directory and world
+/// list.
+const ROD: &str = "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+                              @prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+                              @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                              <urn:resmud:thing:id:rod> a rm:Item ;\n    \
+                              rdfs:label \"rod\" ;\n    \
+                              rm:description \"A rod of dark iron.\" ;\n    \
+                              rdfs:subPropertyOf rdf:type ;\n    \
+                              <urn:resmud:thing:id:rod> rm:RangedWeapon .\n";
+
+/// Put the rod in the forge: its file and its line in the forge's world list.
+fn forge_rod(base: &std::path::Path) {
+    std::fs::write(base.join("realm/forge/thing/rod.ttl"), ROD).unwrap();
+    let list = base.join("realm/forge/world.txt");
+    let mut world = std::fs::read_to_string(&list).unwrap();
+    world.push_str("urn:resmud:thing:id:rod\n");
+    std::fs::write(list, world).unwrap();
+}
+
+/// CR-01 (phase 4 review), at the border: the rod is a weapon by its closure, though it says so
+/// only through its own word for rdf:type, so it stays behind at the garden like the blaster,
+/// and in the garden it is not there.
+#[test]
+fn a_weapon_typed_through_a_subproperty_of_rdf_type_stays_behind_at_the_garden() {
+    let h = Host::traveling("glade", &["lamp", "rod"], forge_rod);
+    let before = h.snapshot();
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:go west").unwrap(),
+        "You go west, to the garden. The rod stays behind in the grove."
+    );
+    only_alice_changed(&before, &h.snapshot());
+    assert_eq!(
+        inventory(&h),
+        "You carry the lamp. A brass lamp, dull with age."
+    );
+}
+
 /// A sword the first realm's customs refuse: an item that says it is a weapon, with a label
 /// and a description, so only customs keep it out of a room's text.
 const SWORD: &str = "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
