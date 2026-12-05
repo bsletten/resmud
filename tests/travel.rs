@@ -1522,6 +1522,69 @@ fn a_thing_at_home_is_shown_as_it_is() {
     );
 }
 
+/// Add `turtle` to the end of the copy of `rel` (relative to the base).
+fn append(base: &std::path::Path, rel: &str, turtle: &str) {
+    let path = base.join(rel);
+    let mut text = std::fs::read_to_string(&path).unwrap();
+    text.push_str(turtle);
+    std::fs::write(path, text).unwrap();
+}
+
+/// The blaster as an item, so a room's text says it when it lies there.
+const BLASTER_ITEM: &str =
+    "\n<urn:resmud:thing:id:blaster> a <https://iriref.org/resmud/core#Item> .\n";
+
+/// Words the blaster's own atom says of faces: that it is its own face in every realm, in its
+/// own label and description, and words of its own about the face each realm computes for it.
+const BLASTER_FACES_ITSELF: &str = "\n@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+    @prefix rml:  <urn:resmud:term:name:> .\n\
+    @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+    <urn:resmud:thing:id:blaster> rml:face <urn:resmud:thing:id:blaster> ;\n    \
+    rml:in <urn:resmud:realm:id:grove> , <urn:resmud:realm:id:first> , \
+    <urn:resmud:realm:id:forge> .\n\
+    <urn:resmud:realm:id:grove:face:thing:id:blaster> rml:in <urn:resmud:realm:id:grove> ;\n    \
+    rdfs:label \"humming blaster\" ;\n    \
+    rm:description \"A blaster that says what it looks like.\" .\n\
+    <urn:resmud:thing:id:blaster> rml:face <urn:resmud:realm:id:grove:face:thing:id:blaster> .\n";
+
+/// D-18: what she carries and what a room holds are said only by the face each realm computes
+/// for a thing (`urn:resmud:realm:id:{realm}:face:thing:id:{thing}`), never by face words from
+/// the thing's own atom: not a face it names as itself, and not words of its own about the face
+/// the realm computes. So the blaster whose atom says such things reads, in the grove and at
+/// home in the forge, exactly as the same blaster without them: the wand once, and the blaster
+/// once.
+#[test]
+fn a_thing_that_names_its_own_face_shows_only_the_realms_face() {
+    let lines = |faces_itself: bool, room: &str| {
+        let h = Host::traveling(room, &["lamp", "blaster"], |base| {
+            append(base, "realm/forge/thing/blaster.ttl", BLASTER_ITEM);
+            if faces_itself {
+                append(base, "realm/forge/thing/blaster.ttl", BLASTER_FACES_ITSELF);
+            }
+        });
+        let carried = inventory(&h);
+        let look = h.play("source urn:resmud:look").unwrap();
+        assert_eq!(
+            h.play("sink urn:resmud:verb:name:drop blaster").unwrap(),
+            "You drop the blaster."
+        );
+        let room = h
+            .play(&format!("source urn:resmud:room:id:{room}:content:line"))
+            .unwrap();
+        (carried, look, room)
+    };
+    // The control: the grove's wand in the glade, and the blaster as it is at home.
+    let (carried, _, room) = lines(false, "glade");
+    assert_eq!(carried, GLADE);
+    assert_eq!(
+        room,
+        "You see the wand. A wand of pale wood that throws searing light."
+    );
+    for at in ["glade", "smithy"] {
+        assert_eq!(lines(true, at), lines(false, at), "{at}");
+    }
+}
+
 /// A forge thing that is no weapon: tongs, which every realm admits.
 const TONGS: &str = "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
                      @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
