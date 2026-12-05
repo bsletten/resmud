@@ -354,7 +354,8 @@ fn a_raw_read_at_the_door_of_a_thing_the_realm_refuses_answers_as_look_does() {
 /// When the destination's customs cannot judge what she carries (here, the first realm's
 /// shapes are not something the check can read at all), the crossing is refused before any
 /// write: an error is never an admission, and never a thing left behind either. Trying again
-/// cannot help, so the sentence never says to (D-15): it names the thing it could not judge.
+/// cannot help, so the sentence never says to (D-15). Customs judge the traveler herself
+/// first, and these shapes cannot judge her either, so it is her it names: what she is.
 #[test]
 fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
     let h = Host::traveling("glade", &["lamp", "blaster"], |base| {
@@ -366,7 +367,7 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
     });
     west_is_refused(
         &h,
-        "You cannot go west: the first realm cannot judge what you carry, so you did not go.",
+        "You cannot go west: the first realm cannot judge what you are, so you did not go.",
     );
     assert_eq!(inventory(&h), GLADE);
     // Already in such a realm, nothing it cannot judge is shown or moved: a look at its name
@@ -1141,6 +1142,45 @@ fn a_golem_that_says_what_it_is_through_its_own_word_for_type_is_refused_at_the_
     assert_eq!(
         said(&refused),
         "You cannot go west: the war golem is a weapon, and the first realm admits none."
+    );
+    assert_eq!(before, h.everything(), "something was written");
+}
+
+/// D-15, for the traveler herself: a golem described in words the first realm's reasoning
+/// cannot follow (a property of its own made a subproperty of rdfs:subClassOf) cannot be
+/// judged at the garden, and the refusal says so of her, what she is, never of what she
+/// carries (she carries nothing), and never says to try again, which could not help.
+#[test]
+fn a_traveler_no_realm_can_judge_is_told_so_of_herself() {
+    let h = Host::traveling("glade", &[], |base| {
+        std::fs::write(
+            base.join("character/golem.ttl"),
+            "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+             @prefix rms:  <https://iriref.org/resmud/space#> .\n\
+             @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n\
+             <urn:resmud:character:id:golem> a rm:Character , <urn:example:Golem> ;\n    \
+             rdfs:label \"war golem\" ;\n    \
+             rm:description \"A war golem of riveted iron.\" .\n\
+             <urn:example:kind> rdfs:subPropertyOf rdfs:subClassOf .\n\
+             <urn:example:Golem> <urn:example:kind> rm:Weapon .\n\n\
+             <urn:resmud:room:id:glade> rms:contains <urn:resmud:character:id:golem> .\n",
+        )
+        .unwrap();
+        std::fs::write(
+            base.join("carries/golem.ttl"),
+            "@prefix rm:   <https://iriref.org/resmud/core#> .\n",
+        )
+        .unwrap();
+    });
+    let before = h.everything();
+    let refused = h.play_golem("sink urn:resmud:verb:name:go west");
+    assert!(
+        matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        said(&refused),
+        "You cannot go west: the first realm cannot judge what you are, so you did not go."
     );
     assert_eq!(before, h.everything(), "something was written");
 }
