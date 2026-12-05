@@ -300,6 +300,56 @@ fn a_thing_the_realm_refuses_is_not_in_its_rooms_and_cannot_be_taken() {
     );
 }
 
+/// WR-03 of the phase 4 review: a raw line at the door sees no further than `look`. A thing
+/// the realm she is in refuses, whether she carries it (the blaster, left behind in the
+/// garden) or it lies in her room (the sword), is not there: every raw reading of its name is
+/// refused with the sentence and the typed error `look` gets, while the lamp, which the realm
+/// admits, still answers.
+#[test]
+fn a_raw_read_at_the_door_of_a_thing_the_realm_refuses_answers_as_look_does() {
+    use resmud::door::Turn;
+    let h = Host::traveling("garden", &["lamp", "blaster"], |base| {
+        std::fs::write(base.join("realm/first/thing/sword.ttl"), SWORD).unwrap();
+        let list = base.join("realm/first/world.txt");
+        let mut world = std::fs::read_to_string(&list).unwrap();
+        world.push_str("urn:resmud:thing:id:sword\n");
+        std::fs::write(list, world).unwrap();
+        std::fs::write(
+            base.join("realm/first/content/garden.ttl"),
+            "@prefix rms:  <https://iriref.org/resmud/space#> .\n\
+             <urn:resmud:room:id:garden> rms:contains <urn:resmud:thing:id:sword> .\n",
+        )
+        .unwrap();
+    });
+    let door = resmud::door::Door::with(
+        std::sync::Arc::clone(&h.kernel),
+        h.alice(),
+        resmud::corridor("alice"),
+    );
+    let refused = |line: &str| match door.eval(line) {
+        Turn::Refused { said, error } => (said, format!("{error:?}")),
+        other => panic!("{line}: expected a refusal, got {other:?}"),
+    };
+    let before = h.snapshot();
+    for thing in ["blaster", "sword"] {
+        let look = refused(&format!("look {thing}"));
+        assert_eq!(look.0, format!("You see no {thing} here."));
+        for line in [
+            format!("source urn:resmud:thing:id:{thing}:description"),
+            format!("source urn:resmud:thing:id:{thing}:realm"),
+            format!("source urn:resmud:thing:id:{thing}"),
+            format!("exists urn:resmud:thing:id:{thing}"),
+        ] {
+            assert_eq!(refused(&line), look, "{line}");
+        }
+    }
+    assert_eq!(before, h.snapshot(), "something was written");
+    match door.eval("source urn:resmud:thing:id:lamp:description") {
+        Turn::Said(text) => assert_eq!(text, "A brass lamp, dull with age."),
+        other => panic!("the lamp: {other:?}"),
+    }
+}
+
 /// When the destination's customs cannot judge what she carries (here, the first realm's
 /// shapes are not something the check can read at all), the crossing is refused before any
 /// write: an error is never an admission, and never a thing left behind either. Trying again
