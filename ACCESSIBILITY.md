@@ -164,7 +164,9 @@ What the build now holds, and how:
 - **A raw line sees no further than `look`.** At the door, `source urn:resmud:thing:id:lamp:description`
   of a lamp out of sight is refused with the sentence and the typed error `look lamp` gets, the
   same for a thing elsewhere as for a name that exists nowhere (`tests/sight.rs`,
-  `a_raw_read_of_a_thing_elsewhere_answers_as_look_does`).
+  `a_raw_read_of_a_thing_elsewhere_answers_as_look_does`), and so is a raw reading of a thing
+  the realm she is in refuses, whether she carries it or it lies in her room (`tests/travel.rs`,
+  `a_raw_read_at_the_door_of_a_thing_the_realm_refuses_answers_as_look_does`).
 - **Customs judge what a thing is, never who carries it.** A realm's customs read the thing's
   closure in that realm: what the realm's entailment (RDFS over the thing's own atom and the
   vocabularies) says the thing is, in core words. Never its raw atom, never another realm's word
