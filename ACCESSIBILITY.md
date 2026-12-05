@@ -38,8 +38,10 @@ emits, as `text/plain; charset=utf-8`:
   to play, which names the grant and where the crossing leads, never the traveler (`You may not
   go west: crossing into the garden takes the grant to play, which this session does not
   hold.`), and the same Denied for a move within a realm (`You may not go east: going to the
-  garden takes the grant to play, which this session does not hold.`); a destination whose customs cannot judge what she carries (`You cannot go west: the
-  first realm could not judge what you carry, so you did not go: try again.`); and a crossing
+  garden takes the grant to play, which this session does not hold.`); a destination whose customs cannot judge something she carries, which names it and says
+  to try again only when that can help (`You cannot go west: the first realm cannot judge the
+  ghost you carry, so you did not go.`; when the failure may pass, `… could not judge the ghost
+  you carry just now, so you did not go: try again.`); and a crossing
   whose own atom kept changing (`Everything about you kept changing while you went north, so you
   did not move: try again.`). A verb that would change a portal is refused as legislation, not
   play (`The verb annex would change a way between realms, and no verb may change one: that is
@@ -191,7 +193,10 @@ What the build now holds, and how:
   realm refuses that lies in one of its rooms is not in the room's text and is refused to a take
   exactly as a thing that is not here (`The sword is not here: look to see what is in the
   garden.`; `a_thing_the_realm_refuses_is_not_in_its_rooms_and_cannot_be_taken`). A thing the
-  realm cannot judge refuses a crossing in words rather than being let in or left behind; in a
+  realm cannot judge refuses a crossing in words that name it rather than being let in or left
+  behind, and says to try again only when that can help
+  (`a_carried_thing_no_realm_can_judge_is_named_and_never_tried_again`); a host of several realms
+  does not open while a realm holds a thing no world list names, which no realm could judge; in a
   realm already, a look at its name and a drop treat it as not there, and the look and the
   inventory, which list what the realm says of each thing, are refused whole (`Something went
   wrong in the realm: try again, and if it keeps happening, tell the realm's operator.`) rather

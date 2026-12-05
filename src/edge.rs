@@ -824,13 +824,51 @@ async fn here_admits(inv: &Invocation<'_>, room: &str, key: &str) -> bool {
     is_key(&realm) && judged(inv, &realm, key).await.unwrap_or(false)
 }
 
+/// The refusal for a crossing into realm `there` (as [`crate::customs::said`] says it) whose
+/// customs cannot judge `what` ("the rod you carry"), because of `e`: fail closed, before any
+/// write. It says "try again" only when trying again can help (D-15): when `e` is of a class
+/// that may succeed if repeated (`Error::is_transient`, ikigai-core's own judgment: a wait
+/// that ran out, a dependency that was down). Anything else is the state of the world saying
+/// no (a thing with no atom, a realm whose rules or reasoning cannot be read, a thing
+/// described in words its reasoning cannot follow), which no retry changes, so the sentence
+/// only names what could not be judged.
+async fn could_not_judge(
+    inv: &Invocation<'_>,
+    there: &str,
+    bearing: &str,
+    what: &str,
+    e: &Error,
+) -> Error {
+    unjudged_crossing(
+        bearing,
+        &crate::customs::said(inv, there).await,
+        what,
+        e.is_transient(),
+    )
+}
+
+/// [`could_not_judge`]'s sentence, for realm `who` and `what` it could not judge.
+fn unjudged_crossing(bearing: &str, who: &str, what: &str, transient: bool) -> Error {
+    if transient {
+        cannot(
+            bearing,
+            format!("{who} could not judge {what} just now, so you did not go: try again"),
+        )
+    } else {
+        cannot(
+            bearing,
+            format!("{who} cannot judge {what}, so you did not go"),
+        )
+    }
+}
+
 /// The customs of realm `there` over everything character `me` carries, each thing through
 /// its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`), for a
 /// crossing out of realm `here`. Only an answer that says `rml:customs` and no `rml:refusal`
 /// admits a thing. A thing refused stays behind (D-01): its sentence, "The {label} stays
 /// behind in {here}.", in the order of the labels. A thing that cannot be judged refuses the
-/// whole crossing (fail closed), unless the read met a file being replaced, which the attempt
-/// reads again. What the traveler carries is read, never written.
+/// whole crossing (fail closed, [`could_not_judge`]), unless the read met a file being
+/// replaced, which the attempt reads again. What the traveler carries is read, never written.
 async fn customs(
     inv: &Invocation<'_>,
     me: &str,
@@ -852,12 +890,9 @@ async fn customs(
             Ok(true) => {}
             Ok(false) => behind.push((label_of(inv, key).await, key.to_string())),
             Err(e) if read_again(&e) => return Err(e),
-            Err(_) => {
-                let who = crate::customs::said(inv, there).await;
-                return Err(cannot(
-                    bearing,
-                    format!("{who} could not judge what you carry, so you did not go: try again"),
-                ));
+            Err(e) => {
+                let what = format!("the {} you carry", label_of(inv, key).await);
+                return Err(could_not_judge(inv, there, bearing, &what, &e).await);
             }
         }
     }
@@ -1174,6 +1209,48 @@ mod tests {
             "there is no exit north from the smithy: look to see the exits".into()
         )));
         assert!(!read_again(&Error::Endpoint("something else".into())));
+    }
+
+    #[test]
+    fn a_crossing_that_cannot_judge_says_try_again_only_when_trying_again_can_help() {
+        // D-15. A failure ikigai-core calls transient may succeed if repeated; the state of the
+        // world saying no does not change by asking again.
+        for (error, want) in [
+            (
+                Error::Timeout("the shapes did not answer in time".into()),
+                "You cannot go west: the first realm could not judge the rod you carry just now, \
+                 so you did not go: try again.",
+            ),
+            (
+                Error::Unavailable("the realm's files are not mounted".into()),
+                "You cannot go west: the first realm could not judge the rod you carry just now, \
+                 so you did not go: try again.",
+            ),
+            (
+                Error::NotFound("no realm here lists the rod".into()),
+                "You cannot go west: the first realm cannot judge the rod you carry, so you did \
+                 not go.",
+            ),
+            (
+                Error::Conflict("the first realm cannot judge the rod: …".into()),
+                "You cannot go west: the first realm cannot judge the rod you carry, so you did \
+                 not go.",
+            ),
+            (
+                Error::Endpoint("a parse failed".into()),
+                "You cannot go west: the first realm cannot judge the rod you carry, so you did \
+                 not go.",
+            ),
+        ] {
+            let said = crate::refusal(&unjudged_crossing(
+                "west",
+                "the first realm",
+                "the rod you carry",
+                error.is_transient(),
+            ));
+            assert!(crate::is_plain(&said), "{said}");
+            assert_eq!(said, want, "{error:?}");
+        }
     }
 
     #[test]
