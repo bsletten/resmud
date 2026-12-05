@@ -11,15 +11,22 @@
 #
 # A thing is said by its face in that realm (`rml:face`, `…:face:thing:id:{thing}`, D-02): its
 # own label and description at home, and the realm's words for what it is elsewhere. The
-# label is the face's, and so is the order.
+# label is the face's, and so is the order. Only the face the realm computes counts, and only
+# its words in that face's own graph (D-18): the thing's own atom is among the graphs too, and
+# a face it names, or words of its own about the realm's face, are never said.
 PREFIX rm:   <https://iriref.org/resmud/core#>
 PREFIX rml:  <urn:resmud:term:name:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rm:carries ?item .
-    ?item rml:customs ?realm ; rml:face ?face .
-    ?face rml:in ?realm ; rdfs:label ?label ; rm:description ?description .
+    ?item rml:customs ?realm .
+    BIND(IRI(CONCAT(STR(?realm), ":face:thing:id:", STRAFTER(STR(?item), "urn:resmud:thing:id:")))
+         AS ?face)
+    GRAPH ?face {
+      ?item rml:face ?face .
+      ?face rml:in ?realm ; rdfs:label ?label ; rm:description ?description .
+    }
     FILTER NOT EXISTS { ?item rml:refusal ?refusal }
     BIND(CONCAT("You carry the ", ?label, ". ", ?description) AS ?line)
   }
@@ -27,8 +34,13 @@ SELECT ?line ?subject ?realm WHERE {
   {
     FILTER NOT EXISTS {
       ?subject rm:carries ?any .
-      ?any rml:customs ?realm ; rml:face ?anyFace .
-      ?anyFace rml:in ?realm ; rdfs:label ?anyLabel ; rm:description ?anyDescription .
+      ?any rml:customs ?realm .
+      BIND(IRI(CONCAT(STR(?realm), ":face:thing:id:", STRAFTER(STR(?any), "urn:resmud:thing:id:")))
+           AS ?anyFace)
+      GRAPH ?anyFace {
+        ?any rml:face ?anyFace .
+        ?anyFace rml:in ?realm ; rdfs:label ?anyLabel ; rm:description ?anyDescription .
+      }
       FILTER NOT EXISTS { ?any rml:refusal ?anyRefusal }
     }
     BIND("You carry nothing." AS ?line)

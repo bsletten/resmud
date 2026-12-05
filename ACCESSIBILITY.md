@@ -37,7 +37,9 @@ emits, as `text/plain; charset=utf-8`:
   wand. A wand of pale wood that throws searing light.`). A thing the face has no entry for, and
   every thing at home, is shown as it is, so a world of one realm reads exactly as before. A face
   entry with no label or no text description is never used: a face never shows a thing without
-  words to read.
+  words to read. A thing is said only by the face its realm computes for it, never by face words
+  in its own atom, so a screen reader never hears one thing twice under two names
+  (`tests/travel.rs`, `a_thing_that_names_its_own_face_shows_only_the_realms_face`).
 - **The border's refusals**, when `go` would cross into another realm, each one sentence: a
   way not open from both sides (`You cannot go west: the way to the garden is not open from both
   sides.`); two ways between one pair of realms (`You cannot go west: more than one way joins the
