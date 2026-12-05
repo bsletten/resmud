@@ -16,9 +16,10 @@
 //! 1. the exit on that bearing, and the room it leads to, which this world must hold, in a
 //!    realm it hosts (a room's home realm, `urn:resmud:room:id:{room}:realm`); a way that leads
 //!    anywhere else is refused, never walked into;
-//! 2. within one realm, nothing more. Into another:
-//!    1. who is asking: the grant to play itself, `urn:cap:resmud:play`, before any portal or
-//!       customs is read, refused as `Denied` naming the grant and never the traveler;
+//! 2. who is asking: the grant to play itself, `urn:cap:resmud:play`, on every move (D-13),
+//!    refused as `Denied` naming the grant and never the traveler. Within one realm, nothing
+//!    more. Into another:
+//!    1. who is asking was judged above, before any portal or customs is read;
 //!    2. the way: the one portal (`urn:resmud:portal:id:{portal}`, an atom only the operator
 //!       writes) that both realms' sealed atoms accept (`rml:accepts`, the stored `accepts`)
 //!       and that joins this exit and an exit of the room it leads to (`rml:joins`, the stored
@@ -147,7 +148,7 @@
 //! | `take`/`drop` a thing whose name is not a key | `InvalidArgument` |
 //! | `go` where there is no exit that way | `Conflict` |
 //! | `go` a way that leads to a room this world does not hold, or in no realm it hosts | `Conflict` |
-//! | `go` into another realm without the grant to play | `Denied` |
+//! | `go` without the grant to play itself, within a realm or into another | `Denied` |
 //! | `go` into another realm through no portal both realms accept, or through two | `Conflict` |
 //! | `go` into a realm whose customs cannot judge a thing she carries | `Conflict` |
 //! | `go` whose atom kept changing, attempt after attempt | `Conflict` |
@@ -619,12 +620,18 @@ fn kept_changing(bearing: &str) -> Error {
     ))
 }
 
-/// The refusal for a session that may play, but not hold the grant to play itself, at a
-/// border: Denied, naming the grant and where the crossing leads, never the traveler.
-fn no_grant_to_cross(bearing: &str, to: &str) -> Error {
+/// The refusal for a session that passed `go`'s family floor but does not hold the grant to
+/// play itself: Denied, naming the grant and where the move leads, never the traveler. At a
+/// border it says the crossing (D-09); within a realm, the going (D-13).
+fn no_grant_to_play(bearing: &str, to: &str, crossing: bool) -> Error {
+    let move_ = if crossing {
+        format!("crossing into the {to}")
+    } else {
+        format!("going to the {to}")
+    };
     Error::Denied(format!(
-        "you may not go {bearing}: crossing into the {to} takes the grant to play, which this \
-         session does not hold"
+        "you may not go {bearing}: {move_} takes the grant to play, which this session does not \
+         hold"
     ))
 }
 
@@ -912,16 +919,18 @@ async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Re
     let (Some(here), Some(there)) = (home(room.to_string()).await, home(key.clone()).await) else {
         return Err(nowhere());
     };
+    // Who is asking: the grant to play itself, on every move (D-13), and at a border before any
+    // portal or customs is read. The declared floor is the family `urn:cap:resmud:play*`,
+    // which any scope merely beginning with the grant's text passes (see [`go`]).
+    if !inv.capability.allows(CAP_PLAY) {
+        return Err(no_grant_to_play(bearing, &key, here != there));
+    }
     if here == there {
         return Ok(Way {
             to,
             key,
             behind: Vec::new(),
         });
-    }
-    // (a) Who is asking: the grant to play itself, before any portal or customs is read.
-    if !inv.capability.allows(CAP_PLAY) {
-        return Err(no_grant_to_cross(bearing, &key));
     }
     // (b) The way: the one portal both realms accept that joins this exit.
     let exit = select(
@@ -954,19 +963,27 @@ async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Re
 /// attempt is thrown away and the next starts again from the version and the place. After
 /// `ATTEMPTS` attempts she does not move, and is told so.
 ///
-/// **Its floor, and the grant a crossing checks** (Q6, I6). `go` declares
+/// **Its floor, and the grant every move checks** (Q6, I6, D-13). `go` declares
 /// [`CAP_PLAY_FAMILY`], `urn:cap:resmud:play*`, the family form: the kernel's floor, its
 /// manifold and `urn:kernel:validate` all judge a declared scope by one predicate,
 /// `cap_satisfies` (ikigai-core 0.3.5, `Capability::satisfies`), which reads a scope ending in
 /// `*` as a presence test, a `starts_with` on the text before it. So any held scope whose
-/// text begins `urn:cap:resmud:play` passes the floor, a `urn:cap:resmud:player…` scope
+/// text begins `urn:cap:resmud:play` passes the floor, a `urn:cap:resmud:playback…` scope
 /// included. ResMUD mints only two: `urn:cap:resmud:play`, the grant to play, and
-/// `urn:cap:resmud:play:realm:id:{realm}`, playing in one realm (a proposal). Within a realm
-/// the floor is all `go` asks. A crossing checks the exact grant itself,
-/// `inv.capability.allows(CAP_PLAY)`, before any portal or customs is read, and refuses
-/// `Denied` naming the grant and where she was going ("You may not go west: crossing into
-/// the garden takes the grant to play, which this session does not hold."): the floor's own
-/// refusal names no grant (docs/design/travel.md, Refusals), and it could not say where.
+/// `urn:cap:resmud:play:realm:id:{realm}`, playing in one realm (a proposal). So the floor
+/// alone confines nothing (WR-01 of the phase 4 review: a session holding only another
+/// realm's local grant walked anywhere inside a realm). Every move therefore checks the exact
+/// grant itself, `inv.capability.allows(CAP_PLAY)`, as the floor of `take` and `drop` does:
+/// within a realm once it knows where the exit leads, and at a border before any portal or
+/// customs is read. It refuses `Denied` naming the grant and where she was going ("You may
+/// not go west: crossing into the garden takes the grant to play, which this session does
+/// not hold."; within a realm, "going to the garden"): the floor's own refusal names no grant
+/// (docs/design/travel.md, Refusals), and it could not say where.
+///
+/// Why this is code and not a composition or a declaration: what a named request or a
+/// declared floor can say about a capability is `cap_satisfies` and nothing else, and the
+/// family form is the only declaration that lets the border answer its own `Denied` (below),
+/// so "exactly this grant, refused with this sentence" can only be said by the edge.
 ///
 /// Why not the exact grant beside a narrower family (`urn:cap:resmud:play` and
 /// `urn:cap:resmud:play:*`): the kernel requires EVERY scope an action declares (its

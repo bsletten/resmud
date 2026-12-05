@@ -37,7 +37,8 @@ emits, as `text/plain; charset=utf-8`:
   (`You cannot go east: that way leads nowhere this world holds.`); a session without the grant
   to play, which names the grant and where the crossing leads, never the traveler (`You may not
   go west: crossing into the garden takes the grant to play, which this session does not
-  hold.`); a destination whose customs cannot judge what she carries (`You cannot go west: the
+  hold.`), and the same Denied for a move within a realm (`You may not go east: going to the
+  garden takes the grant to play, which this session does not hold.`); a destination whose customs cannot judge what she carries (`You cannot go west: the
   first realm could not judge what you carry, so you did not go: try again.`); and a crossing
   whose own atom kept changing (`Everything about you kept changing while you went north, so you
   did not move: try again.`). A verb that would change a portal is refused as legislation, not
@@ -234,10 +235,12 @@ What the build now holds, and how:
 - **A kernel refusal mapped at the edge loses its specifics.** `You may not do that here` does not
   say which capability is missing, and `There is nothing by that name in this realm` does not say
   which name: the kernel's message names them only by IRI. Better words need the door to know what
-  the player asked for. One refusal now names its grant: at a border, `go` checks the grant to play
-  itself and its own Denied names it and where the crossing leads (`You may not go west: crossing
-  into the garden takes the grant to play, which this session does not hold.`). A session with no
-  grant to play at all is still refused by the capability floor, which names none.
+  the player asked for. One refusal now names its grant: `go` checks the grant to play itself on
+  every move, and its own Denied names it and where the move leads (`You may not go west: crossing
+  into the garden takes the grant to play, which this session does not hold.`; within a realm,
+  `You may not go east: going to the garden takes the grant to play, which this session does not
+  hold.`; `tests/travel.rs`, `a_move_within_a_realm_takes_the_grant_to_play_itself`). A session
+  with no grant to play at all is still refused by the capability floor, which names none.
 - **A visitor offered nothing gets an empty answer to `help`**, which the door prints as an empty
   line rather than a sentence.
 - **Only the door's own words are read in any case.** A verb a player wrote, a thing and a
