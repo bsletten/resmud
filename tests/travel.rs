@@ -165,6 +165,18 @@ fn a_traveler_walks_from_the_forge_to_the_garden_and_back_keeping_what_she_carri
         "You do not carry the blaster: look to see what you carry."
     );
     assert_eq!(held, h.snapshot(), "the refused drop wrote something");
+    // Nor is it in her hands for a take (WR-02 of the phase 4 review): refused exactly as a
+    // thing that is not here, never "You already carry the blaster."
+    let taken = h.play("sink urn:resmud:verb:name:take blaster");
+    assert!(
+        matches!(taken, Err(resmud::ikigai_core::Error::Conflict(_))),
+        "{taken:?}"
+    );
+    assert_eq!(
+        said(&taken),
+        "The blaster is not here: look to see what is in the garden."
+    );
+    assert_eq!(held, h.snapshot(), "the refused take wrote something");
     // Walking back, it is there again.
     assert_eq!(
         h.play("sink urn:resmud:verb:name:go east").unwrap(),
