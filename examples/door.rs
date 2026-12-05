@@ -1,13 +1,16 @@
 //! Play the sample realm at a prompt, through the first door: `cargo run --example door`.
 //!
 //! ```text
-//! cargo run --example door                    # alice, in a scratch copy of realm/first
-//! cargo run --example door -- <dir> <name>    # the character <name>, in the realm at <dir>
+//! cargo run --example door                    # alice, in a scratch copy of the sample
+//! cargo run --example door -- <dir> <name>    # the character <name>, in the realm `first` at <dir>
 //! ```
 //!
-//! With no directory, the realm is copied into a scratch directory first, so playing never
-//! changes the repository's `realm/first`; give a directory to play a realm in place (every
-//! move writes its files). Type `look`, `help`, `go east`, `take lamp`, and `quit` to leave.
+//! A directory here is the one that holds `realm/first/` and, beside `realm/`, the
+//! characters' atoms in `character/` and `carries/`, which belong to no realm (travel decision
+//! 1): the repository's own root is one. With no directory, those three are copied into a
+//! scratch directory first, so playing never changes the repository; give a directory to play
+//! in place (every move writes its files). Type `look`, `help`, `go east`, `take lamp`, and
+//! `quit` to leave.
 //! Running a verb a player wrote needs one published and signed by its author, which this
 //! example does not do: it holds no author's key.
 
@@ -37,7 +40,7 @@ fn main() -> ExitCode {
     let given = args.next().map(PathBuf::from);
     let character = args.next().unwrap_or_else(|| "alice".to_string());
     let scratch;
-    let root = match given {
+    let base = match given {
         Some(dir) => dir,
         None => {
             scratch = match tempfile::tempdir() {
@@ -47,16 +50,18 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            let root = scratch.path().join("first");
-            let sample = Path::new(env!("CARGO_MANIFEST_DIR")).join("realm/first");
-            if let Err(e) = copy_dir(&sample, &root) {
-                eprintln!("Could not copy the sample realm: {e}.");
-                return ExitCode::FAILURE;
+            let base = scratch.path().to_path_buf();
+            let repository = Path::new(env!("CARGO_MANIFEST_DIR"));
+            for dir in ["realm/first", "character", "carries"] {
+                if let Err(e) = copy_dir(&repository.join(dir), &base.join(dir)) {
+                    eprintln!("Could not copy the sample realm: {e}.");
+                    return ExitCode::FAILURE;
+                }
             }
-            root
+            base
         }
     };
-    let realm = match Realm::new("first", &root) {
+    let realm = match Realm::new("first", &base) {
         Ok(realm) => realm,
         Err(e) => {
             eprintln!("{}", resmud::refusal(&e));
