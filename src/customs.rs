@@ -55,6 +55,17 @@ async fn read_text(inv: &Invocation<'_>, name: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&answer.bytes).trim().to_string())
 }
 
+/// The bytes a corridor is named by (its content id): every graph it serves, in order. Each
+/// part ends with a NUL.
+fn identity<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
+    let mut identity = Vec::new();
+    for part in parts {
+        identity.extend_from_slice(part);
+        identity.push(0);
+    }
+    identity
+}
+
 /// The realm's shapes against one candidate graph, in a corridor that holds only the
 /// candidate, the shapes and the query module. Each violation is one line, after one line
 /// for each construct the shapes use that the check cannot read (the stored `unsupported`
@@ -72,10 +83,8 @@ pub(crate) async fn violations(
     // again only to a call over the very same two graphs, and each graph may be kept. (Kept,
     // a customs answer is too, so an inventory or a room's text that reads one stays cached
     // until an atom it read changes, D-07.)
-    let mut identity = data.clone();
-    identity.push(0);
-    identity.extend_from_slice(&shapes);
-    let corridor_id = Representation::new(turtle(), identity).content_id();
+    let corridor_id =
+        Representation::new(turtle(), identity([data.as_slice(), shapes.as_slice()])).content_id();
     let corridor = EndpointSpace::new()
         .bind(
             Exact::new("urn:resmud:candidate:data"),
@@ -130,14 +139,18 @@ async fn construct_confined(
     graphs: Vec<(String, Vec<u8>)>,
     bindings: Value,
 ) -> Result<String> {
-    let mut identity = Vec::new();
+    let corridor_id = Representation::new(
+        turtle(),
+        identity(
+            graphs
+                .iter()
+                .flat_map(|(name, bytes)| [name.as_bytes(), bytes.as_slice()]),
+        ),
+    )
+    .content_id();
     let mut corridor = EndpointSpace::new();
     let mut names = Vec::new();
     for (name, bytes) in graphs {
-        identity.extend_from_slice(name.as_bytes());
-        identity.push(0);
-        identity.extend_from_slice(&bytes);
-        identity.push(0);
         names.push(name.clone());
         corridor = corridor.bind(
             Exact::new(name.as_str()),
@@ -146,7 +159,6 @@ async fn construct_confined(
             }),
         );
     }
-    let corridor_id = Representation::new(turtle(), identity).content_id();
     let confined = inv.confine(
         iri(&format!("urn:resmud:corridor:closure:{corridor_id}")),
         Arc::new(Fallback::new(vec![
@@ -439,4 +451,28 @@ pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
             )
             .output(N_TRIPLES),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::identity;
+
+    #[test]
+    fn a_corridors_identity_never_names_two_lists_of_graphs_alike() {
+        // IN-03 of the phase 4 review: the cache keys a confined answer on the corridor's name,
+        // so two different lists of graphs must never give the same identity, even when a
+        // graph's bytes hold a NUL.
+        let pairs: [(&[&[u8]], &[&[u8]]); 3] = [
+            (&[b"a\0b", b"c"], &[b"a", b"b\0c"]),
+            (&[b"data\0", b"shapes"], &[b"data", b"\0shapes"]),
+            (&[b"x", b""], &[b"x\0"]),
+        ];
+        for (one, other) in pairs {
+            assert_ne!(
+                identity(one.iter().copied()),
+                identity(other.iter().copied()),
+                "{one:?} and {other:?}"
+            );
+        }
+    }
 }
