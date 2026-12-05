@@ -1146,10 +1146,14 @@ fn a_golem_that_says_what_it_is_through_its_own_word_for_type_is_refused_at_the_
     assert_eq!(before, h.everything(), "something was written");
 }
 
-/// D-15, for the traveler herself: a golem described in words the first realm's reasoning
-/// cannot follow (a property of its own made a subproperty of rdfs:subClassOf) cannot be
-/// judged at the garden, and the refusal says so of her, what she is, never of what she
-/// carries (she carries nothing), and never says to try again, which could not help.
+/// D-15, for the traveler herself: a golem described in words no realm's reasoning can follow
+/// (a property of its own made a subproperty of rdfs:subClassOf) cannot be judged anywhere,
+/// and the refusal says so of her, what she is, never of what she carries (she carries
+/// nothing), and never says to try again, which could not help. Every realm here shares one
+/// way to reason, so the grove she stands in cannot judge her either, and since D-17 she is
+/// judged where she stands before she plays: she does not reach the border, and nothing is
+/// written. (`a_crossing_whose_customs_cannot_be_judged_is_refused` pins the border's own
+/// sentence for a traveler only the destination cannot judge.)
 #[test]
 fn a_traveler_no_realm_can_judge_is_told_so_of_herself() {
     let h = Host::traveling("glade", &[], |base| {
@@ -1180,9 +1184,299 @@ fn a_traveler_no_realm_can_judge_is_told_so_of_herself() {
     );
     assert_eq!(
         said(&refused),
-        "You cannot go west: the first realm cannot judge what you are, so you did not go."
+        "You cannot act in the glade: the grove cannot judge what you are."
     );
     assert_eq!(before, h.everything(), "something was written");
+}
+
+// ---- judged where she stands (D-17) ------------------------------------------------------
+
+/// The test author's grant, widened so a verb she wrote may place a character and create one
+/// (`write:character`, `write:carries`), the grant Phase 3 designed for verbs that place
+/// characters. Only the operator writes a grant.
+const PLACES_CHARACTERS: &str = "@prefix rml:  <urn:resmud:term:name:> .\n\n\
+    <urn:resmud:author:id:alice>\n    rml:key <urn:resmud:author:id:alice:key> ;\n    \
+    rml:grant \"urn:cap:resmud:write:thing\" , \"urn:cap:resmud:write:content\" , \
+    \"urn:cap:resmud:write:character\" , \"urn:cap:resmud:write:carries\" .\n";
+
+/// A verb that seats the war golem in the garden: one triple about its place, which the runner
+/// writes to the golem's own atom.
+const SEAT: &str = r#"(graph
+  (prefix (rms "https://iriref.org/resmud/space#"))
+  ((iri "urn:resmud:room:id:garden") rms:contains (iri "urn:resmud:character:id:golem")))"#;
+
+/// A verb that makes a new character in the garden, one that says it is a weapon.
+const HIRE: &str = r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rms "https://iriref.org/resmud/space#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:character:id:brute") a rm:Character)
+  ((iri "urn:resmud:character:id:brute") a rm:Weapon)
+  ((iri "urn:resmud:character:id:brute") rdfs:label "brute")
+  ((iri "urn:resmud:character:id:brute") rm:description "A brute with a spiked club.")
+  ((iri "urn:resmud:room:id:garden") rms:contains (iri "urn:resmud:character:id:brute")))"#;
+
+/// The first realm hosted alone, as `World::new` copies it, on a base that also holds the
+/// forge, the grove and the portals, with the war golem ([`golem`], which does damage 6) in
+/// the glade, and the author's grant widened ([`PLACES_CHARACTERS`]). One base, which a host of
+/// one realm and a host of several can each open: `character/` is every host's.
+fn first_alone_on_a_shared_base() -> World {
+    World::prepared(|root, base| {
+        let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        copy_dir(&repository.join("realm/first"), root);
+        for dir in [
+            "character",
+            "carries",
+            "portal",
+            "realm/forge",
+            "realm/grove",
+        ] {
+            copy_dir(&repository.join(dir), &base.join(dir));
+        }
+        std::fs::write(base.join("character/golem.ttl"), golem(true)).unwrap();
+        std::fs::write(
+            base.join("carries/golem.ttl"),
+            "@prefix rm:   <https://iriref.org/resmud/core#> .\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("author/alice.ttl"), PLACES_CHARACTERS).unwrap();
+    })
+}
+
+/// The first realm, the forge and the grove, hosted together on `base`.
+struct Together {
+    realms: Vec<resmud::Realm>,
+    kernel: std::sync::Arc<resmud::ikigai_core::Kernel>,
+}
+
+impl Together {
+    fn open(base: &std::path::Path) -> Together {
+        let realms: Vec<resmud::Realm> = ["first", "forge", "grove"]
+            .iter()
+            .map(|realm| resmud::Realm::new(realm, base).unwrap())
+            .collect();
+        let kernel = std::sync::Arc::new(resmud::kernel_of(&realms, vec![]).unwrap());
+        Together { realms, kernel }
+    }
+
+    /// One REPL line as the player playing `character`, in its corridor.
+    fn play(&self, character: &str, line: &str) -> Result<String> {
+        futures::executor::block_on(self.kernel.issue_in(
+            repl(line),
+            &resmud::player_of(&self.realms, character),
+            resmud::corridor(character),
+        ))
+        .map(|answer| String::from_utf8(answer.bytes).unwrap())
+    }
+
+    /// The door for the player playing `character`.
+    fn door(&self, character: &str) -> resmud::door::Door {
+        resmud::door::Door::with(
+            std::sync::Arc::clone(&self.kernel),
+            resmud::player_of(&self.realms, character),
+            resmud::corridor(character),
+        )
+    }
+}
+
+/// Every file under `base`, by its path relative to it, with its bytes.
+fn every_file(base: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(
+        dir: &std::path::Path,
+        base: &std::path::Path,
+        out: &mut std::collections::BTreeMap<PathBuf, Vec<u8>>,
+    ) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, base, out);
+            } else {
+                let rel = path.strip_prefix(base).unwrap().to_path_buf();
+                out.insert(rel, std::fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    walk(base, base, &mut out);
+    out
+}
+
+/// Each way `character` might play, in a host of several realms: its look, what it carries,
+/// what it sees, a look at a name, the realm it is in, and each move. Each is refused as
+/// Conflict in `sentence`, plain words that name no IRI, and so is each word at the door.
+fn cannot_act(together: &Together, character: &str, sentence: &str) {
+    for line in [
+        "source urn:resmud:look".to_string(),
+        "source urn:resmud:look:name:garden".to_string(),
+        "source urn:resmud:look:name:lamp".to_string(),
+        format!("source urn:resmud:character:id:{character}:inventory"),
+        format!("source urn:resmud:character:id:{character}:sees"),
+        format!("source urn:resmud:character:id:{character}:place"),
+        format!("source urn:resmud:character:id:{character}:realm"),
+        "sink urn:resmud:verb:name:go west".to_string(),
+        "sink urn:resmud:verb:name:go east".to_string(),
+        "sink urn:resmud:verb:name:take lamp".to_string(),
+        "sink urn:resmud:verb:name:drop lamp".to_string(),
+    ] {
+        let refused = together.play(character, &line);
+        assert!(
+            matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+            "{line}: {refused:?}"
+        );
+        let said = said(&refused);
+        assert_eq!(said, sentence, "{line}");
+        assert!(!said.contains("urn:"), "{line}: {said}");
+    }
+    let door = together.door(character);
+    for word in ["look", "look garden", "go west", "take lamp", "drop lamp"] {
+        match door.eval(word) {
+            resmud::door::Turn::Refused { said, .. } => assert_eq!(said, sentence, "{word}"),
+            other => panic!("{word}: {other:?}"),
+        }
+    }
+}
+
+/// D-17: in a host of several realms a character is judged by the customs of the realm she
+/// stands in before she plays, not only at a border she crosses. A verb run in a host of the
+/// first realm alone, which judges no character, seats the war golem in the garden. Hosted
+/// with the others, the first realm refuses the golem where it stands, by entailment (it does
+/// damage, so it is a weapon), so it cannot play there at all, each way refused in the shape's
+/// own words, and nothing is written. Its atom still says the garden. The host of the first
+/// realm alone is unchanged, and alice, whom the first realm admits, plays beside it as
+/// always.
+#[test]
+fn a_character_the_realm_she_stands_in_refuses_cannot_act_there() {
+    let w = first_alone_on_a_shared_base();
+    w.publish("seat", SEAT);
+    let golem = resmud::player(&w.realm, "golem");
+    assert_eq!(
+        w.play_as(
+            "sink urn:resmud:verb:id:seat",
+            &golem,
+            resmud::corridor("golem")
+        )
+        .unwrap(),
+        "You seat."
+    );
+    let atom = w.file("character/golem.ttl");
+    assert!(
+        atom.contains(
+            "<urn:resmud:room:id:garden> <https://iriref.org/resmud/space#contains> \
+             <urn:resmud:character:id:golem>"
+        ),
+        "{atom}"
+    );
+    // A host of one realm judges no character where it stands: unchanged.
+    assert!(w
+        .play_as("source urn:resmud:look", &golem, resmud::corridor("golem"))
+        .unwrap()
+        .starts_with("A small walled garden."));
+
+    let together = Together::open(w.base());
+    let customs = together
+        .play(
+            "golem",
+            "source urn:resmud:realm:id:first:customs:character:id:golem",
+        )
+        .unwrap();
+    assert!(
+        customs.contains("\"the war golem is a weapon, and the first realm admits none\""),
+        "{customs}"
+    );
+    let before = every_file(w.base());
+    cannot_act(
+        &together,
+        "golem",
+        "You cannot act in the garden: the war golem is a weapon, and the first realm admits none.",
+    );
+    assert_eq!(before, every_file(w.base()), "something was written");
+    assert_eq!(w.file("character/golem.ttl"), atom);
+
+    // Alice, in the kitchen, is admitted there, and plays as she always has.
+    assert!(together
+        .play("alice", "source urn:resmud:look")
+        .unwrap()
+        .starts_with("A warm kitchen."));
+    assert_eq!(
+        together
+            .play("alice", "sink urn:resmud:verb:name:take lamp")
+            .unwrap(),
+        "You take the lamp."
+    );
+    assert_eq!(
+        together
+            .play("alice", "source urn:resmud:character:id:alice:inventory")
+            .unwrap(),
+        "You carry the lamp. A brass lamp, dull with age."
+    );
+    assert_eq!(
+        together
+            .play("alice", "sink urn:resmud:verb:name:drop lamp")
+            .unwrap(),
+        "You drop the lamp."
+    );
+    assert_eq!(
+        together
+            .play("alice", "sink urn:resmud:verb:name:go east")
+            .unwrap(),
+        "You go east, to the garden."
+    );
+    assert!(together
+        .play("alice", "source urn:resmud:look")
+        .unwrap()
+        .starts_with("A small walled garden."));
+}
+
+/// D-17, for a character a verb creates: a verb run in a host of the forge alone makes a
+/// character that says it is a weapon, which the forge admits, in the first realm's garden, a
+/// room the forge does not hold. Hosted with the others, the first realm refuses it where it
+/// stands, so it cannot play there at all, and nothing is written.
+#[test]
+fn a_weapon_a_verb_makes_in_another_realms_room_cannot_act_there() {
+    let w = first_alone_on_a_shared_base();
+    // The operator registers alice as an author in the forge too: the same key, the same grant.
+    let authors = w.base().join("realm/forge/author");
+    std::fs::create_dir_all(&authors).unwrap();
+    for file in ["alice.ttl", "alice.pub.pem"] {
+        std::fs::copy(w.root().join("author").join(file), authors.join(file)).unwrap();
+    }
+    let forge = resmud::Realm::new("forge", w.base()).unwrap();
+    let kernel = resmud::kernel(&forge, vec![]).unwrap();
+    let alice = resmud::player(&forge, "alice");
+    let signature = w.sign(HIRE);
+    for (part, body) in [
+        ("source", HIRE),
+        ("signature", signature.as_str()),
+        ("author", "alice\n"),
+    ] {
+        let write = resmud::ikigai_core::Request::new(
+            resmud::ikigai_core::Verb::Sink,
+            iri(&format!("urn:resmud:verb:id:hire:{part}")),
+        )
+        .with_arg(
+            "content",
+            resmud::ikigai_core::ArgRef::Inline(body.as_bytes().to_vec()),
+        );
+        futures::executor::block_on(kernel.issue_in(write, &alice, resmud::corridor("alice")))
+            .unwrap();
+    }
+    let hired = futures::executor::block_on(kernel.issue_in(
+        repl("sink urn:resmud:verb:id:hire"),
+        &alice,
+        resmud::corridor("alice"),
+    ))
+    .map(|answer| String::from_utf8(answer.bytes).unwrap());
+    assert_eq!(hired.unwrap(), "You hire.");
+    let atom = w.file("character/brute.ttl");
+    assert!(atom.contains("<urn:resmud:room:id:garden>"), "{atom}");
+    drop(kernel);
+
+    let together = Together::open(w.base());
+    let before = every_file(w.base());
+    cannot_act(
+        &together,
+        "brute",
+        "You cannot act in the garden: the brute is a weapon, and the first realm admits none.",
+    );
+    assert_eq!(before, every_file(w.base()), "something was written");
 }
 
 // ---- faces (D-02, PLAY-04) ---------------------------------------------------------------

@@ -76,7 +76,7 @@ fn signer(graph: &str) -> Vec<u8> {
 }
 
 /// Copy the directory `from` into `to`, recursively.
-fn copy_dir(from: &Path, to: &Path) {
+pub fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
