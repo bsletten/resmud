@@ -255,6 +255,94 @@ fn entailment_rdfs7_says_a_realms_own_damage_as_core_damage() {
     assert!(is_a(&closure, "coil", "Weapon"), "{closure}");
 }
 
+/// The forge and the first realm, with `fill` writing the forge's extra things: the first
+/// realm's customs refuse every weapon, so they say whether a closure reached `rm:Weapon`.
+fn forge_and_first(fill: impl FnOnce(&std::path::Path)) -> Host {
+    Host::prepared(&["forge", "first"], fill).unwrap()
+}
+
+#[test]
+fn entailment_rdfs9_follows_a_type_said_through_a_subproperty_of_rdf_type() {
+    // CR-01 of the phase 4 review: the rod's own atom makes itself a subproperty of rdf:type
+    // and says it is a ranged weapon by that property alone. By RDFS it is a ranged weapon
+    // (rdfs7), so a weapon and an item (rdfs9), and the first realm refuses it as it refuses
+    // a thing that says `a rm:RangedWeapon` outright.
+    let host = forge_and_first(|base| {
+        forge_thing(
+            base,
+            "rod",
+            "a rm:Item ; rdfs:label \"rod\" ; rm:description \"A rod.\" ;\n    \
+             rdfs:subPropertyOf <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ;\n    \
+             <urn:resmud:thing:id:rod> rm:RangedWeapon",
+        )
+    });
+    let rod = closure(&host, "first", "rod");
+    for class in ["RangedWeapon", "Weapon", "Item", "Thing"] {
+        assert!(is_a(&rod, "rod", class), "{class}:\n{rod}");
+    }
+    assert_eq!(
+        refusals(&customs(&host, "first", "rod")),
+        ["the rod is a weapon, and the first realm admits none"]
+    );
+    // A word of the thing's own, made a subproperty of rdf:type through another, is followed
+    // the same way.
+    let host = forge_and_first(|base| {
+        forge_thing(
+            base,
+            "pike",
+            "a rm:Item ; rdfs:label \"pike\" ; rm:description \"A pike.\" ;\n    \
+             <urn:example:kind> rm:MeleeWeapon .\n\n\
+             <urn:example:kind> rdfs:subPropertyOf <urn:example:sort> .\n\
+             <urn:example:sort> rdfs:subPropertyOf <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>",
+        )
+    });
+    let pike = closure(&host, "first", "pike");
+    assert!(is_a(&pike, "pike", "Weapon"), "{pike}");
+    assert_eq!(
+        refusals(&customs(&host, "first", "pike")),
+        ["the pike is a weapon, and the first realm admits none"]
+    );
+}
+
+#[test]
+fn customs_closed_for_schema_the_four_rules_cannot_follow() {
+    // RDFS would make each of these a weapon, through a schema triple the stored entailment
+    // reads only as asserted: a property that is a subproperty of rdfs:subClassOf (so the
+    // stick's class is a subclass of rm:Weapon), and a domain given to rdf:type itself (so the
+    // spike, an item only by entailment, since alice carries it, is a weapon). Each is an
+    // item the first realm admitted before; now it cannot judge either, and says so.
+    for (key, triples) in [
+        (
+            "stick",
+            "a rm:Item , <urn:example:Stick> ; rdfs:label \"stick\" ; rm:description \"A stick.\" .\n\n\
+             <urn:example:kind> rdfs:subPropertyOf rdfs:subClassOf .\n\
+             <urn:example:Stick> <urn:example:kind> rm:Weapon",
+        ),
+        (
+            "spike",
+            "rdfs:label \"spike\" ; rm:description \"A spike.\" .\n\n\
+             <urn:resmud:character:id:alice> rm:carries <urn:resmud:thing:id:spike> .\n\
+             <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> rdfs:domain rm:Weapon",
+        ),
+    ] {
+        let host = forge_and_first(|base| forge_thing(base, key, triples));
+        let refused = host.play(&format!(
+            "source urn:resmud:realm:id:first:customs:thing:id:{key}"
+        ));
+        assert!(
+            matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+            "{key}: {refused:?}"
+        );
+        assert_eq!(
+            said(&refused),
+            format!(
+                "The first realm cannot judge the {key}: it is described in words its way to \
+                 reason cannot follow."
+            )
+        );
+    }
+}
+
 #[test]
 fn the_closure_holds_only_core_triples_about_the_thing() {
     let host = forge_and_grove(|base| {
@@ -342,17 +430,9 @@ fn home_realm_of_a_name_no_list_holds_is_not_found() {
         "{refused:?}"
     );
     assert_eq!(said(&refused), "No realm here lists the anvil.");
-    // A thing no list names has no home, so no realm can judge it.
-    let unlisted = Host::prepared(&["forge", "grove"], |base| {
-        std::fs::create_dir_all(base.join("realm/grove/thing")).unwrap();
-        std::fs::write(
-            base.join("realm/grove/thing/pebble.ttl"),
-            "<urn:resmud:thing:id:pebble> <http://www.w3.org/2000/01/rdf-schema#label> \"pebble\" .\n",
-        )
-        .unwrap();
-    })
-    .unwrap();
-    let refused = unlisted.play("source urn:resmud:realm:id:grove:customs:thing:id:pebble");
+    // A thing no list names has no home, so no realm can judge it. (A realm whose directory
+    // holds such a thing does not open: `a_thing_no_world_list_names_does_not_open`.)
+    let refused = host.play("source urn:resmud:realm:id:grove:customs:thing:id:pebble");
     assert_eq!(said(&refused), "No realm here lists the pebble.");
 }
 
@@ -620,6 +700,57 @@ fn listed_under_another_realm_does_not_open() {
         said,
         "The grove's world list names the blaster, which the forge holds."
     );
+}
+
+#[test]
+fn contents_kept_by_a_realm_that_does_not_hold_the_room_do_not_open() {
+    // IN-05 of the phase 4 review: a stray contents atom for the glade (the grove's room) in
+    // the first realm is what the union would read, and write, for the glade, since the first
+    // realm comes first in host order.
+    let said = not_opened(Host::prepared(&["first", "grove"], |base| {
+        std::fs::write(
+            base.join("realm/first/content/glade.ttl"),
+            "@prefix rms:  <https://iriref.org/resmud/space#> .\n",
+        )
+        .unwrap();
+    }));
+    assert_eq!(
+        said,
+        "The first keeps what the glade contains, but the first holds no glade."
+    );
+}
+
+#[test]
+fn a_thing_no_world_list_names_does_not_open() {
+    // D-15: a thing in a realm's directory that no list names would have no home realm, so
+    // no realm could ever judge it, and carried across a border it would refuse every
+    // crossing. The host refuses to open instead, and names it.
+    let said = not_opened(Host::prepared(&["forge", "grove"], |base| {
+        std::fs::create_dir_all(base.join("realm/grove/thing")).unwrap();
+        std::fs::write(
+            base.join("realm/grove/thing/pebble.ttl"),
+            "<urn:resmud:thing:id:pebble> <http://www.w3.org/2000/01/rdf-schema#label> \"pebble\" .\n",
+        )
+        .unwrap();
+    }));
+    assert_eq!(
+        said,
+        "The grove holds the pebble, but no world list names it, so it would have no home realm."
+    );
+    // Listed in its own realm's list, the same pebble opens.
+    Host::prepared(&["forge", "grove"], |base| {
+        std::fs::create_dir_all(base.join("realm/grove/thing")).unwrap();
+        std::fs::write(
+            base.join("realm/grove/thing/pebble.ttl"),
+            "<urn:resmud:thing:id:pebble> <http://www.w3.org/2000/01/rdf-schema#label> \"pebble\" .\n",
+        )
+        .unwrap();
+        let list = base.join("realm/grove/world.txt");
+        let mut world = std::fs::read_to_string(&list).unwrap();
+        world.push_str("urn:resmud:thing:id:pebble\n");
+        std::fs::write(list, world).unwrap();
+    })
+    .unwrap_or_else(|e| panic!("the host did not open: {e:?}"));
 }
 
 #[test]

@@ -32,7 +32,10 @@
 //!
 //! **Fail closed.** If the thing's atom, its home realm, the realm's entailment, a vocabulary
 //! or the realm's shapes cannot be read, the answer is an error, never an admission. A shape
-//! the check cannot read refuses every thing, as it refuses every verb.
+//! the check cannot read refuses every thing, as it refuses every verb. So does a graph whose
+//! schema the reasoning says it does not follow (the entailment's `rml:unfollowed`, such as a
+//! property made a subproperty of `rdfs:subClassOf`): what it entailed could stop short of
+//! what the thing is, so the realm cannot judge the thing, and says so.
 
 use std::sync::Arc;
 
@@ -61,6 +64,18 @@ async fn read_text(inv: &Invocation<'_>, name: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&answer.bytes).trim().to_string())
 }
 
+/// The bytes a corridor is named by (its content id): every graph it serves, in order, each
+/// after its length, so no two lists of parts make the same bytes, whatever bytes a graph
+/// holds (IN-03 of the phase 4 review: parts joined by NUL could, when a graph held a NUL).
+fn identity<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
+    let mut identity = Vec::new();
+    for part in parts {
+        identity.extend_from_slice(&(part.len() as u64).to_be_bytes());
+        identity.extend_from_slice(part);
+    }
+    identity
+}
+
 /// The realm's shapes against one candidate graph, in a corridor that holds only the
 /// candidate, the shapes and the query module. Each violation is one line, after one line
 /// for each construct the shapes use that the check cannot read (the stored `unsupported`
@@ -78,10 +93,8 @@ pub(crate) async fn violations(
     // again only to a call over the very same two graphs, and each graph may be kept. (Kept,
     // a customs answer is too, so an inventory or a room's text that reads one stays cached
     // until an atom it read changes, D-07.)
-    let mut identity = data.clone();
-    identity.push(0);
-    identity.extend_from_slice(&shapes);
-    let corridor_id = Representation::new(turtle(), identity).content_id();
+    let corridor_id =
+        Representation::new(turtle(), identity([data.as_slice(), shapes.as_slice()])).content_id();
     let corridor = EndpointSpace::new()
         .bind(
             Exact::new("urn:resmud:candidate:data"),
@@ -137,14 +150,18 @@ pub(crate) async fn construct_confined(
     graphs: Vec<(String, Vec<u8>)>,
     bindings: Value,
 ) -> Result<String> {
-    let mut identity = Vec::new();
+    let corridor_id = Representation::new(
+        turtle(),
+        identity(
+            graphs
+                .iter()
+                .flat_map(|(name, bytes)| [name.as_bytes(), bytes.as_slice()]),
+        ),
+    )
+    .content_id();
     let mut corridor = EndpointSpace::new();
     let mut names = Vec::new();
     for (name, bytes) in graphs {
-        identity.extend_from_slice(name.as_bytes());
-        identity.push(0);
-        identity.extend_from_slice(&bytes);
-        identity.push(0);
         names.push(name.clone());
         corridor = corridor.bind(
             Exact::new(name.as_str()),
@@ -153,7 +170,6 @@ pub(crate) async fn construct_confined(
             }),
         );
     }
-    let corridor_id = Representation::new(turtle(), identity).content_id();
     let confined = inv.confine(
         iri(&format!("urn:resmud:corridor:closure:{corridor_id}")),
         Arc::new(Fallback::new(vec![
@@ -310,6 +326,20 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, kind: &str, thing: &str) 
     let entailed = construct_confined(inv, entailment, graphs, json!({}))
         .await
         .map_err(|_| unjudged(&who, thing, "its way to reason did not run"))?;
+    // Schema the reasoning says it does not follow (`rml:unfollowed`, see entailment.rq): what
+    // it entailed may stop short of what the thing is, so the thing is not judged at all
+    // (CR-01 of the phase 4 review: a weapon typed through such schema was admitted).
+    let unfollowed = format!("<{LOCAL_VOCABULARY}unfollowed>");
+    if entailed
+        .lines()
+        .any(|line| line.split_whitespace().nth(1) == Some(unfollowed.as_str()))
+    {
+        return Err(unjudged(
+            &who,
+            thing,
+            "it is described in words its way to reason cannot follow",
+        ));
+    }
     let projection = read_text(inv, "urn:resmud:query:id:closure").await?;
     let closure = construct_confined(
         inv,
@@ -454,4 +484,29 @@ pub(crate) fn customs(realms: Vec<String>, kind: &'static str) -> AsyncFnEndpoin
             )
             .output(N_TRIPLES),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::identity;
+
+    #[test]
+    fn a_corridors_identity_never_names_two_lists_of_graphs_alike() {
+        // IN-03 of the phase 4 review: the cache keys a confined answer on the corridor's name,
+        // so two different lists of graphs must never give the same identity, even when a
+        // graph's bytes hold a NUL.
+        type Parts = &'static [&'static [u8]];
+        let pairs: [(Parts, Parts); 3] = [
+            (&[b"a\0b", b"c"], &[b"a", b"b\0c"]),
+            (&[b"data\0", b"shapes"], &[b"data", b"\0shapes"]),
+            (&[b"x", b""], &[b"x\0"]),
+        ];
+        for (one, other) in pairs {
+            assert_ne!(
+                identity(one.iter().copied()),
+                identity(other.iter().copied()),
+                "{one:?} and {other:?}"
+            );
+        }
+    }
 }

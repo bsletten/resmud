@@ -822,8 +822,15 @@ pub fn kernel(realm: &Realm, extra: Vec<Arc<dyn Space>>) -> Result<Kernel, Decla
 /// two realms are opened at different bases or share a key, when two realms hold a room or
 /// thing of the same key, or when a realm's world list disagrees with the directories: it
 /// names a room or thing whose file is not in that realm's directory, or one another realm
-/// holds. Those are read once, here; nothing in play writes a world list in a host of several
-/// realms, so they hold for as long as it runs.
+/// holds, or a realm holds a thing no list names, or a room's contents in a realm that does not
+/// hold the room. Those are read once, here; nothing in play writes a world list in a host of
+/// several realms, so they hold for as long as it runs.
+///
+/// **Legislation is read when the host starts.** A realm's atom, shapes and vocabulary, and
+/// the portals, are written only by the operator, outside the kernel, and their reads are
+/// kept until a write through the kernel cuts them, which none ever makes. So changing them
+/// means restarting the host: a portal un-accepted while it runs stays open until then (WR-05 of
+/// the phase 4 review, decision 8 of docs/design/travel.md, open).
 ///
 /// ```
 /// let base = tempfile::tempdir().unwrap();

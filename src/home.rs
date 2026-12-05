@@ -286,8 +286,13 @@ fn refused(detail: String) -> Error {
 ///   it. Lines for characters, contents and what characters carry are not checked: a character
 ///   belongs to no realm, and a contents atom may not have a file yet.
 ///
-/// A room or thing no list names is allowed: it has no home realm, so whatever needs one
-/// fails closed.
+/// - every room's contents atom (`content/{room}.ttl`) in the realm that holds the room;
+/// - every thing a realm's directory holds named by that realm's own list (D-15): a thing no
+///   list names would have no home realm, so no realm could judge it, and carried across a
+///   border it would refuse every crossing with nothing a player could do about it.
+///
+/// A room no list names is allowed: it has no home realm, so whatever needs one fails closed
+/// (a way into it leads nowhere this world holds).
 pub(crate) fn check(realms: &[Realm]) -> Result<()> {
     let Some(first) = realms.first() else {
         return Err(refused("a world needs at least one realm to host".into()));
@@ -327,6 +332,22 @@ pub(crate) fn check(realms: &[Realm]) -> Result<()> {
             }
         }
     }
+    // A room's contents are kept by the realm that holds the room: a stray contents atom in
+    // another realm, earlier in host order, is what the union would read and write for it
+    // (IN-05 of the phase 4 review).
+    for realm in realms {
+        for room in keys_in(&realm.root().join("content")) {
+            if holders.get(&("room", room.clone())) != Some(&realm.id()) {
+                return Err(refused(format!(
+                    "{} keeps what the {room} contains, but {} holds no {room}",
+                    said(realm.id()),
+                    said(realm.id())
+                )));
+            }
+        }
+    }
+    // Each room and thing key a realm's own list names, for that realm.
+    let mut listed: Vec<(&str, String)> = Vec::new();
     for realm in realms {
         let list = std::fs::read_to_string(realm.root().join("world.txt")).map_err(|_| {
             refused(format!(
@@ -343,7 +364,9 @@ pub(crate) fn check(realms: &[Realm]) -> Result<()> {
                 continue;
             };
             match holders.get(&(kind, key.to_string())) {
-                Some(holder) if *holder == realm.id() => {}
+                Some(holder) if *holder == realm.id() => {
+                    listed.push((kind, key.to_string()));
+                }
                 Some(holder) => {
                     return Err(refused(format!(
                         "{}'s world list names the {key}, which {} holds",
@@ -359,6 +382,16 @@ pub(crate) fn check(realms: &[Realm]) -> Result<()> {
                     )))
                 }
             }
+        }
+    }
+    // A thing no list names would have no home realm, so no realm could judge it, and one
+    // carried across a border would refuse every crossing (D-15): refused here, by name.
+    for ((kind, key), holder) in &holders {
+        if *kind == "thing" && !listed.iter().any(|(k, named)| k == kind && named == key) {
+            return Err(refused(format!(
+                "{} holds the {key}, but no world list names it, so it would have no home realm",
+                said(holder)
+            )));
         }
     }
     Ok(())

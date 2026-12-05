@@ -16,14 +16,16 @@
 //! 1. the exit on that bearing, and the room it leads to, which this world must hold, in a
 //!    realm it hosts (a room's home realm, `urn:resmud:room:id:{room}:realm`); a way that leads
 //!    anywhere else is refused, never walked into;
-//! 2. within one realm, nothing more. Into another:
-//!    1. who is asking: the grant to play itself, `urn:cap:resmud:play`, before any portal or
-//!       customs is read, refused as `Denied` naming the grant and never the traveler;
+//! 2. who is asking: the grant to play itself, `urn:cap:resmud:play`, on every move (D-13),
+//!    refused as `Denied` naming the grant and never the traveler. Within one realm, nothing
+//!    more. Into another:
+//!    1. who is asking was judged above, before any portal or customs is read;
 //!    2. the way: the one portal (`urn:resmud:portal:id:{portal}`, an atom only the operator
 //!       writes) that both realms' sealed atoms accept (`rml:accepts`, the stored `accepts`)
 //!       and that joins this exit and an exit of the room it leads to (`rml:joins`, the stored
-//!       `joins`). None is `Conflict`; two or more both realms accept are two ways between
-//!       one pair of realms, which opens neither (D-04);
+//!       `joins`). None is `Conflict`; two or more both realms accept that join this pair of
+//!       realms are two ways between one pair of realms, which opens neither (D-04), while
+//!       one that joins another pair, or that nothing serves, is not counted;
 //!    3. what she is: the destination's customs over the traveler herself, judged as a thing
 //!       by her own closure in that realm
 //!       (`urn:resmud:realm:id:{realm}:customs:character:id:{c}`): her own atom read by the
@@ -155,7 +157,7 @@
 //! | `take`/`drop` a thing whose name is not a key | `InvalidArgument` |
 //! | `go` where there is no exit that way | `Conflict` |
 //! | `go` a way that leads to a room this world does not hold, or in no realm it hosts | `Conflict` |
-//! | `go` into another realm without the grant to play | `Denied` |
+//! | `go` without the grant to play itself, within a realm or into another | `Denied` |
 //! | `go` into another realm through no portal both realms accept, or through two | `Conflict` |
 //! | `go` into a realm whose customs refuse the traveler herself | `Conflict` |
 //! | `go` into a realm whose customs cannot judge a thing she carries | `Conflict` |
@@ -628,12 +630,18 @@ fn kept_changing(bearing: &str) -> Error {
     ))
 }
 
-/// The refusal for a session that may play, but not hold the grant to play itself, at a
-/// border: Denied, naming the grant and where the crossing leads, never the traveler.
-fn no_grant_to_cross(bearing: &str, to: &str) -> Error {
+/// The refusal for a session that passed `go`'s family floor but does not hold the grant to
+/// play itself: Denied, naming the grant and where the move leads, never the traveler. At a
+/// border it says the crossing (D-09); within a realm, the going (D-13).
+fn no_grant_to_play(bearing: &str, to: &str, crossing: bool) -> Error {
+    let move_ = if crossing {
+        format!("crossing into the {to}")
+    } else {
+        format!("going to the {to}")
+    };
     Error::Denied(format!(
-        "you may not go {bearing}: crossing into the {to} takes the grant to play, which this \
-         session does not hold"
+        "you may not go {bearing}: {move_} takes the grant to play, which this session does not \
+         hold"
     ))
 }
 
@@ -666,12 +674,44 @@ async fn accepted(inv: &Invocation<'_>, realm: &str) -> Vec<String> {
     .unwrap_or_default()
 }
 
+/// Whether the exits `joins` (a portal's `rml:joins`) join realms `here` and `there`: the home
+/// realms of the rooms they are exits of are those two and no other. An exit is a room's by its
+/// name (`urn:resmud:room:id:{room}:exit:…`, the room's own partition). An exit whose room
+/// cannot be told, or whose room has no home realm here, could be this pair's for all the
+/// border can read, so it counts (fail closed: one way too many shuts the border, never opens
+/// a second way).
+async fn joins_pair(inv: &Invocation<'_>, joins: &[String], (here, there): (&str, &str)) -> bool {
+    let mut realms = Vec::new();
+    for exit in joins {
+        let Some(room) = exit
+            .strip_prefix("urn:resmud:room:id:")
+            .and_then(|rest| rest.split_once(':'))
+            .map(|(room, _)| room)
+            .filter(|room| is_key(room))
+        else {
+            return true;
+        };
+        match line_of(inv, &format!("urn:resmud:room:id:{room}:realm")).await {
+            Ok(realm) if is_key(&realm) => realms.push(realm),
+            _ => return true,
+        }
+    }
+    realms.sort();
+    realms.dedup();
+    let mut pair = vec![here.to_string(), there.to_string()];
+    pair.sort();
+    realms == pair
+}
+
 /// The one portal that opens the exit `exit` of a room in realm `here` into room `to` (key
 /// `to_key`) of realm `there`, or the refusal. Both realms must accept it; two or more
-/// portals both realms accept are two ways between one pair of realms, which opens neither
-/// (D-04); and the portal must join `exit` and an exit of `to`, its other side. Everything
-/// here is read from names: the realm atoms (the stored `accepts`), the portal's atom (the
-/// stored `joins`) and the room it leads to (the stored `holds`).
+/// portals both realms accept that join this pair of realms are two ways between one pair of
+/// realms, which opens neither (D-04); and the portal must join `exit` and an exit of `to`,
+/// its other side. A portal both accept that joins another pair, or that nothing serves (an
+/// acceptance of no way at all), is no second way between these two (WR-04 of the phase 4
+/// review: one stray acceptance shut an unrelated border). Everything here is read from
+/// names: the realm atoms (the stored `accepts`), the portals' atoms (the stored `joins`), the
+/// home realms of the rooms they join, and the room it leads to (the stored `holds`).
 async fn portal(
     inv: &Invocation<'_>,
     bearing: &str,
@@ -691,7 +731,27 @@ async fn portal(
         .into_iter()
         .filter(|portal| theirs.contains(portal))
         .collect();
-    if both.len() > 1 {
+    // The ways both accept between this pair of realms, each with the two exits it joins.
+    let mut ways = Vec::new();
+    for portal in both {
+        let joins = match select(
+            inv,
+            ArgRef::Reference(iri("urn:resmud:query:id:joins")),
+            &portal,
+            json!({ "subject": uri(&portal) }),
+        )
+        .await
+        {
+            Ok(joins) => joins,
+            // Nothing serves it: accepted, but no way at all.
+            Err(Error::NotFound(_) | Error::Unresolved(_)) => continue,
+            Err(_) => return Err(shut()),
+        };
+        if joins_pair(inv, &joins, (here, there)).await {
+            ways.push(joins);
+        }
+    }
+    if ways.len() > 1 {
         let (here, there) = (
             crate::customs::said(inv, here).await,
             crate::customs::said(inv, there).await,
@@ -701,18 +761,10 @@ async fn portal(
             format!("more than one way joins {here} and {there}, so neither is open"),
         ));
     }
-    let Some(portal) = both.first() else {
+    // The two exits the one way joins: this one, and one of the room it leads to.
+    let Some(joins) = ways.first() else {
         return Err(shut());
     };
-    // The two exits the portal joins: this one, and one of the room it leads to.
-    let joins = select(
-        inv,
-        ArgRef::Reference(iri("urn:resmud:query:id:joins")),
-        portal,
-        json!({ "subject": uri(portal) }),
-    )
-    .await
-    .map_err(|_| shut())?;
     let other = match joins.as_slice() {
         [a, b] if a == exit => b,
         [a, b] if b == exit => a,
@@ -820,12 +872,50 @@ async fn here_admits(inv: &Invocation<'_>, room: &str, key: &str) -> bool {
     is_key(&realm) && judged(inv, &realm, key).await.unwrap_or(false)
 }
 
+/// The refusal for a crossing into realm `there` (as [`crate::customs::said`] says it) whose
+/// customs cannot judge `what` ("the rod you carry"), because of `e`: fail closed, before any
+/// write. It says "try again" only when trying again can help (D-15): when `e` is of a class
+/// that may succeed if repeated (`Error::is_transient`, ikigai-core's own judgment: a wait
+/// that ran out, a dependency that was down). Anything else is the state of the world saying
+/// no (a thing with no atom, a realm whose rules or reasoning cannot be read, a thing
+/// described in words its reasoning cannot follow), which no retry changes, so the sentence
+/// only names what could not be judged.
+async fn could_not_judge(
+    inv: &Invocation<'_>,
+    there: &str,
+    bearing: &str,
+    what: &str,
+    e: &Error,
+) -> Error {
+    unjudged_crossing(
+        bearing,
+        &crate::customs::said(inv, there).await,
+        what,
+        e.is_transient(),
+    )
+}
+
+/// [`could_not_judge`]'s sentence, for realm `who` and `what` it could not judge.
+fn unjudged_crossing(bearing: &str, who: &str, what: &str, transient: bool) -> Error {
+    if transient {
+        cannot(
+            bearing,
+            format!("{who} could not judge {what} just now, so you did not go: try again"),
+        )
+    } else {
+        cannot(
+            bearing,
+            format!("{who} cannot judge {what}, so you did not go"),
+        )
+    }
+}
+
 /// The customs of realm `there` over everything character `me` carries, each thing through
 /// its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`), for a
 /// crossing out of realm `here`. Only an answer that says `rml:customs` and no `rml:refusal`
 /// admits a thing. A thing refused stays behind (D-01): its sentence, "The {word} stays behind
 /// in {here}.", by its face in the realm she leaves (Q10), in the order of those words. A thing
-/// that cannot be judged refuses the whole crossing (fail closed), unless the read met a file
+/// that cannot be judged refuses the whole crossing (fail closed, [`could_not_judge`]), unless the read met a file
 /// being replaced, which the attempt reads again. What the traveler carries is read, never
 /// written.
 async fn customs(
@@ -849,7 +939,10 @@ async fn customs(
             Ok(true) => {}
             Ok(false) => behind.push((face_word(inv, here, key).await?, key.to_string())),
             Err(e) if read_again(&e) => return Err(e),
-            Err(_) => return Err(could_not_judge(inv, there, bearing).await),
+            Err(e) => {
+                let what = format!("the {} you carry", face_word(inv, here, key).await?);
+                return Err(could_not_judge(inv, there, bearing, &what, &e).await);
+            }
         }
     }
     if behind.is_empty() {
@@ -863,16 +956,6 @@ async fn customs(
         .collect())
 }
 
-/// The refusal for a crossing into realm `there` whose customs cannot judge the traveler or
-/// what she carries: fail closed, before any write.
-async fn could_not_judge(inv: &Invocation<'_>, there: &str, bearing: &str) -> Error {
-    let who = crate::customs::said(inv, there).await;
-    cannot(
-        bearing,
-        format!("{who} could not judge what you carry, so you did not go: try again"),
-    )
-}
-
 /// The customs of realm `there` over character `me` herself, judged as a thing by her own
 /// closure there (`urn:resmud:realm:id:{realm}:customs:character:id:{c}`): what she is, never
 /// who. An admission is `Ok`. A refusal is `Conflict`, "you cannot go {bearing}: " and then the
@@ -884,7 +967,7 @@ async fn traveler(inv: &Invocation<'_>, me: &str, there: &str, bearing: &str) ->
     let answer = match inv.source(&iri(&name)).await {
         Ok(answer) => answer,
         Err(e) if read_again(&e) => return Err(e),
-        Err(_) => return Err(could_not_judge(inv, there, bearing).await),
+        Err(e) => return Err(could_not_judge(inv, there, bearing, "what you carry", &e).await),
     };
     if admits_named(&answer.bytes, there, &character_iri(me)) {
         return Ok(());
@@ -906,7 +989,16 @@ async fn traveler(inv: &Invocation<'_>, me: &str, there: &str, bearing: &str) ->
     match lines {
         Ok(lines) if !lines.is_empty() => Err(cannot(bearing, lines.join("; "))),
         Err(e) if read_again(&e) => Err(e),
-        _ => Err(could_not_judge(inv, there, bearing).await),
+        Err(e) => Err(could_not_judge(inv, there, bearing, "what you carry", &e).await),
+        // An answer that neither admits her nor says why: the state saying no, never retried.
+        Ok(_) => Err(could_not_judge(
+            inv,
+            there,
+            bearing,
+            "what you carry",
+            &Error::Conflict("customs neither admitted nor refused".into()),
+        )
+        .await),
     }
 }
 
@@ -958,16 +1050,18 @@ async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Re
     let (Some(here), Some(there)) = (home(room.to_string()).await, home(key.clone()).await) else {
         return Err(nowhere());
     };
+    // Who is asking: the grant to play itself, on every move (D-13), and at a border before any
+    // portal or customs is read. The declared floor is the family `urn:cap:resmud:play*`,
+    // which any scope merely beginning with the grant's text passes (see [`go`]).
+    if !inv.capability.allows(CAP_PLAY) {
+        return Err(no_grant_to_play(bearing, &key, here != there));
+    }
     if here == there {
         return Ok(Way {
             to,
             key,
             behind: Vec::new(),
         });
-    }
-    // (a) Who is asking: the grant to play itself, before any portal or customs is read.
-    if !inv.capability.allows(CAP_PLAY) {
-        return Err(no_grant_to_cross(bearing, &key));
     }
     // (b) The way: the one portal both realms accept that joins this exit.
     let exit = select(
@@ -1003,19 +1097,27 @@ async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Re
 /// attempt is thrown away and the next starts again from the version and the place. After
 /// `ATTEMPTS` attempts she does not move, and is told so.
 ///
-/// **Its floor, and the grant a crossing checks** (Q6, I6). `go` declares
+/// **Its floor, and the grant every move checks** (Q6, I6, D-13). `go` declares
 /// [`CAP_PLAY_FAMILY`], `urn:cap:resmud:play*`, the family form: the kernel's floor, its
 /// manifold and `urn:kernel:validate` all judge a declared scope by one predicate,
 /// `cap_satisfies` (ikigai-core 0.3.5, `Capability::satisfies`), which reads a scope ending in
 /// `*` as a presence test, a `starts_with` on the text before it. So any held scope whose
-/// text begins `urn:cap:resmud:play` passes the floor, a `urn:cap:resmud:player…` scope
+/// text begins `urn:cap:resmud:play` passes the floor, a `urn:cap:resmud:playback…` scope
 /// included. ResMUD mints only two: `urn:cap:resmud:play`, the grant to play, and
-/// `urn:cap:resmud:play:realm:id:{realm}`, playing in one realm (a proposal). Within a realm
-/// the floor is all `go` asks. A crossing checks the exact grant itself,
-/// `inv.capability.allows(CAP_PLAY)`, before any portal or customs is read, and refuses
-/// `Denied` naming the grant and where she was going ("You may not go west: crossing into
-/// the garden takes the grant to play, which this session does not hold."): the floor's own
-/// refusal names no grant (docs/design/travel.md, Refusals), and it could not say where.
+/// `urn:cap:resmud:play:realm:id:{realm}`, playing in one realm (a proposal). So the floor
+/// alone confines nothing (WR-01 of the phase 4 review: a session holding only another
+/// realm's local grant walked anywhere inside a realm). Every move therefore checks the exact
+/// grant itself, `inv.capability.allows(CAP_PLAY)`, as the floor of `take` and `drop` does:
+/// within a realm once it knows where the exit leads, and at a border before any portal or
+/// customs is read. It refuses `Denied` naming the grant and where she was going ("You may
+/// not go west: crossing into the garden takes the grant to play, which this session does
+/// not hold."; within a realm, "going to the garden"): the floor's own refusal names no grant
+/// (docs/design/travel.md, Refusals), and it could not say where.
+///
+/// Why this is code and not a composition or a declaration: what a named request or a
+/// declared floor can say about a capability is `cap_satisfies` and nothing else, and the
+/// family form is the only declaration that lets the border answer its own `Denied` (below),
+/// so "exactly this grant, refused with this sentence" can only be said by the edge.
 ///
 /// Why not the exact grant beside a narrower family (`urn:cap:resmud:play` and
 /// `urn:cap:resmud:play:*`): the kernel requires EVERY scope an action declares (its
@@ -1106,7 +1208,9 @@ pub fn take() -> AsyncFnEndpoint {
                 ))
             };
             if !holds(inv, &here, &name).await? {
-                return Err(if carried {
+                // A thing she carries that the realm she is in does not admit is not in her
+                // hands here (D-07), so it is not here either: never "you already carry it".
+                return Err(if carried && here_admits(inv, &room, &thing).await {
                     Error::Conflict(format!("you already carry the {thing}"))
                 } else {
                     not_here()
@@ -1204,6 +1308,48 @@ mod tests {
             "there is no exit north from the smithy: look to see the exits".into()
         )));
         assert!(!read_again(&Error::Endpoint("something else".into())));
+    }
+
+    #[test]
+    fn a_crossing_that_cannot_judge_says_try_again_only_when_trying_again_can_help() {
+        // D-15. A failure ikigai-core calls transient may succeed if repeated; the state of the
+        // world saying no does not change by asking again.
+        for (error, want) in [
+            (
+                Error::Timeout("the shapes did not answer in time".into()),
+                "You cannot go west: the first realm could not judge the rod you carry just now, \
+                 so you did not go: try again.",
+            ),
+            (
+                Error::Unavailable("the realm's files are not mounted".into()),
+                "You cannot go west: the first realm could not judge the rod you carry just now, \
+                 so you did not go: try again.",
+            ),
+            (
+                Error::NotFound("no realm here lists the rod".into()),
+                "You cannot go west: the first realm cannot judge the rod you carry, so you did \
+                 not go.",
+            ),
+            (
+                Error::Conflict("the first realm cannot judge the rod: …".into()),
+                "You cannot go west: the first realm cannot judge the rod you carry, so you did \
+                 not go.",
+            ),
+            (
+                Error::Endpoint("a parse failed".into()),
+                "You cannot go west: the first realm cannot judge the rod you carry, so you did \
+                 not go.",
+            ),
+        ] {
+            let said = crate::refusal(&unjudged_crossing(
+                "west",
+                "the first realm",
+                "the rod you carry",
+                error.is_transient(),
+            ));
+            assert!(crate::is_plain(&said), "{said}");
+            assert_eq!(said, want, "{error:?}");
+        }
     }
 
     #[test]

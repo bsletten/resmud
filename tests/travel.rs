@@ -165,6 +165,18 @@ fn a_traveler_walks_from_the_forge_to_the_garden_and_back_keeping_what_she_carri
         "You do not carry the blaster: look to see what you carry."
     );
     assert_eq!(held, h.snapshot(), "the refused drop wrote something");
+    // Nor is it in her hands for a take (WR-02 of the phase 4 review): refused exactly as a
+    // thing that is not here, never "You already carry the blaster."
+    let taken = h.play("sink urn:resmud:verb:name:take blaster");
+    assert!(
+        matches!(taken, Err(resmud::ikigai_core::Error::Conflict(_))),
+        "{taken:?}"
+    );
+    assert_eq!(
+        said(&taken),
+        "The blaster is not here: look to see what is in the garden."
+    );
+    assert_eq!(held, h.snapshot(), "the refused take wrote something");
     // Walking back, it is there again.
     assert_eq!(
         h.play("sink urn:resmud:verb:name:go east").unwrap(),
@@ -177,6 +189,46 @@ fn a_traveler_walks_from_the_forge_to_the_garden_and_back_keeping_what_she_carri
         String::from_utf8_lossy(&after[&PathBuf::from("carries/alice.ttl")]),
         alice_carrying(&["lamp", "blaster"]),
         "her carries atom changed"
+    );
+}
+
+/// The rod of CR-01 (phase 4 review): a forge thing that makes itself a subproperty of rdf:type
+/// and says it is a ranged weapon by that property alone, in the forge's directory and world
+/// list.
+const ROD: &str = "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+                              @prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+                              @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                              <urn:resmud:thing:id:rod> a rm:Item ;\n    \
+                              rdfs:label \"rod\" ;\n    \
+                              rm:description \"A rod of dark iron.\" ;\n    \
+                              rdfs:subPropertyOf rdf:type ;\n    \
+                              <urn:resmud:thing:id:rod> rm:RangedWeapon .\n";
+
+/// Put the rod in the forge: its file and its line in the forge's world list.
+fn forge_rod(base: &std::path::Path) {
+    std::fs::write(base.join("realm/forge/thing/rod.ttl"), ROD).unwrap();
+    let list = base.join("realm/forge/world.txt");
+    let mut world = std::fs::read_to_string(&list).unwrap();
+    world.push_str("urn:resmud:thing:id:rod\n");
+    std::fs::write(list, world).unwrap();
+}
+
+/// CR-01 (phase 4 review), at the border: the rod is a weapon by its closure, though it says so
+/// only through its own word for rdf:type, so it stays behind at the garden like the blaster,
+/// said by the word she saw for it in the grove, whose face shows a ranged weapon as a wand,
+/// and in the garden it is not there.
+#[test]
+fn a_weapon_typed_through_a_subproperty_of_rdf_type_stays_behind_at_the_garden() {
+    let h = Host::traveling("glade", &["lamp", "rod"], forge_rod);
+    let before = h.snapshot();
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:go west").unwrap(),
+        "You go west, to the garden. The wand stays behind in the grove."
+    );
+    only_alice_changed(&before, &h.snapshot());
+    assert_eq!(
+        inventory(&h),
+        "You carry the lamp. A brass lamp, dull with age."
     );
 }
 
@@ -249,9 +301,60 @@ fn a_thing_the_realm_refuses_is_not_in_its_rooms_and_cannot_be_taken() {
     );
 }
 
+/// WR-03 of the phase 4 review: a raw line at the door sees no further than `look`. A thing
+/// the realm she is in refuses, whether she carries it (the blaster, left behind in the
+/// garden) or it lies in her room (the sword), is not there: every raw reading of its name is
+/// refused with the sentence and the typed error `look` gets, while the lamp, which the realm
+/// admits, still answers.
+#[test]
+fn a_raw_read_at_the_door_of_a_thing_the_realm_refuses_answers_as_look_does() {
+    use resmud::door::Turn;
+    let h = Host::traveling("garden", &["lamp", "blaster"], |base| {
+        std::fs::write(base.join("realm/first/thing/sword.ttl"), SWORD).unwrap();
+        let list = base.join("realm/first/world.txt");
+        let mut world = std::fs::read_to_string(&list).unwrap();
+        world.push_str("urn:resmud:thing:id:sword\n");
+        std::fs::write(list, world).unwrap();
+        std::fs::write(
+            base.join("realm/first/content/garden.ttl"),
+            "@prefix rms:  <https://iriref.org/resmud/space#> .\n\
+             <urn:resmud:room:id:garden> rms:contains <urn:resmud:thing:id:sword> .\n",
+        )
+        .unwrap();
+    });
+    let door = resmud::door::Door::with(
+        std::sync::Arc::clone(&h.kernel),
+        h.alice(),
+        resmud::corridor("alice"),
+    );
+    let refused = |line: &str| match door.eval(line) {
+        Turn::Refused { said, error } => (said, format!("{error:?}")),
+        other => panic!("{line}: expected a refusal, got {other:?}"),
+    };
+    let before = h.snapshot();
+    for thing in ["blaster", "sword"] {
+        let look = refused(&format!("look {thing}"));
+        assert_eq!(look.0, format!("You see no {thing} here."));
+        for line in [
+            format!("source urn:resmud:thing:id:{thing}:description"),
+            format!("source urn:resmud:thing:id:{thing}:realm"),
+            format!("source urn:resmud:thing:id:{thing}"),
+            format!("exists urn:resmud:thing:id:{thing}"),
+        ] {
+            assert_eq!(refused(&line), look, "{line}");
+        }
+    }
+    assert_eq!(before, h.snapshot(), "something was written");
+    match door.eval("source urn:resmud:thing:id:lamp:description") {
+        Turn::Said(text) => assert_eq!(text, "A brass lamp, dull with age."),
+        other => panic!("the lamp: {other:?}"),
+    }
+}
+
 /// When the destination's customs cannot judge what she carries (here, the first realm's
 /// shapes are not something the check can read at all), the crossing is refused before any
-/// write: an error is never an admission, and never a thing left behind either.
+/// write: an error is never an admission, and never a thing left behind either. Trying again
+/// cannot help, so the sentence never says to (D-15): it names the thing it could not judge.
 #[test]
 fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
     let h = Host::traveling("glade", &["lamp", "blaster"], |base| {
@@ -263,7 +366,7 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
     });
     west_is_refused(
         &h,
-        "You cannot go west: the first realm could not judge what you carry, so you did not go: try again.",
+        "You cannot go west: the first realm cannot judge what you carry, so you did not go.",
     );
     assert_eq!(inventory(&h), GLADE);
     // Already in such a realm, nothing it cannot judge is shown or moved: a look at its name
@@ -295,6 +398,45 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
         "You do not carry the lamp: look to see what you carry."
     );
     assert_eq!(before, h.snapshot(), "something was written");
+}
+
+/// D-15: a carried thing no realm can ever judge refuses the crossing in plain words that name
+/// it, and never says "try again", which could not help: one with no atom at all (the ghost),
+/// and one described in words the first realm's reasoning cannot follow (the stick of CR-01).
+#[test]
+fn a_carried_thing_no_realm_can_judge_is_named_and_never_tried_again() {
+    for (thing, fill) in [
+        ("ghost", None),
+        (
+            "stick",
+            Some(
+                "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 <urn:resmud:thing:id:stick> a rm:Item , <urn:example:Stick> ;\n    \
+                 rdfs:label \"stick\" ;\n    \
+                 rm:description \"A stick.\" .\n\
+                 <urn:example:kind> rdfs:subPropertyOf rdfs:subClassOf .\n\
+                 <urn:example:Stick> <urn:example:kind> rm:Weapon .\n",
+            ),
+        ),
+    ] {
+        let h = Host::traveling("glade", &["lamp", thing], |base| {
+            if let Some(atom) = fill {
+                std::fs::write(base.join(format!("realm/forge/thing/{thing}.ttl")), atom).unwrap();
+                let list = base.join("realm/forge/world.txt");
+                let mut world = std::fs::read_to_string(&list).unwrap();
+                world.push_str(&format!("urn:resmud:thing:id:{thing}\n"));
+                std::fs::write(list, world).unwrap();
+            }
+        });
+        west_is_refused(
+            &h,
+            &format!(
+                "You cannot go west: the first realm cannot judge the {thing} you carry, so you \
+                 did not go."
+            ),
+        );
+    }
 }
 
 /// Rewrite the copy of `rel` (relative to the base) by replacing `from` with `to`, which must
@@ -408,6 +550,75 @@ fn two_accepted_ways_between_one_pair_of_realms_open_neither() {
         &h,
         "You cannot go west: more than one way joins the grove and the first realm, so neither is open.",
     );
+    // D-04 is about one pair of realms, not one exit: a second accepted way between the grove
+    // and the first realm, through two other exits, shuts this one too.
+    let h = Host::traveling("glade", &["lamp"], |base| {
+        std::fs::write(
+            base.join("portal/glade-kitchen.ttl"),
+            "@prefix rml: <urn:resmud:term:name:> .\n\
+             <urn:resmud:portal:id:glade-kitchen> a rml:Portal ;\n    \
+             rml:joins <urn:resmud:room:id:glade:exit:bearing:up> ,\n              \
+             <urn:resmud:room:id:kitchen:exit:bearing:down> .\n",
+        )
+        .unwrap();
+        for realm in ["first", "grove"] {
+            edit(
+                base,
+                &format!("realm/{realm}/realm.ttl"),
+                "<urn:resmud:portal:id:grove-garden> ;",
+                "<urn:resmud:portal:id:grove-garden> , <urn:resmud:portal:id:glade-kitchen> ;",
+            );
+        }
+    });
+    west_is_refused(
+        &h,
+        "You cannot go west: more than one way joins the grove and the first realm, so neither is open.",
+    );
+}
+
+/// WR-04 of the phase 4 review: D-04 counts only the accepted ways that join THIS pair of
+/// realms. A portal both realms accept that joins another pair (the forge also accepting the
+/// grove-to-garden portal), or that nothing serves (both accepting a portal with no file), is
+/// no second way between the forge and the grove, and the way north stays open.
+#[test]
+fn an_accepted_way_between_another_pair_of_realms_does_not_shut_this_one() {
+    for (forge, grove) in [
+        (
+            "<urn:resmud:portal:id:forge-grove> , <urn:resmud:portal:id:grove-garden> ;",
+            None,
+        ),
+        (
+            "<urn:resmud:portal:id:forge-grove> , <urn:resmud:portal:id:nowhere> ;",
+            Some(
+                "<urn:resmud:portal:id:forge-grove> , <urn:resmud:portal:id:grove-garden> , \
+                 <urn:resmud:portal:id:nowhere> ;",
+            ),
+        ),
+    ] {
+        let h = Host::traveling("smithy", &["lamp"], |base| {
+            edit(
+                base,
+                "realm/forge/realm.ttl",
+                "<urn:resmud:portal:id:forge-grove> ;",
+                forge,
+            );
+            if let Some(grove) = grove {
+                edit(
+                    base,
+                    "realm/grove/realm.ttl",
+                    "<urn:resmud:portal:id:forge-grove> , <urn:resmud:portal:id:grove-garden> ;",
+                    grove,
+                );
+            }
+        });
+        let before = h.snapshot();
+        assert_eq!(
+            h.play("sink urn:resmud:verb:name:go north").unwrap(),
+            "You go north, to the glade.",
+            "{forge}"
+        );
+        only_alice_changed(&before, &h.snapshot());
+    }
 }
 
 #[test]
@@ -546,6 +757,68 @@ fn a_traveler_without_the_grant_to_play_is_denied_at_the_border() {
         );
         assert_eq!(before, h.snapshot(), "something was written");
     }
+}
+
+/// A session holding every file grant alice's capability holds, alice's principal, and the one
+/// play scope `play`, in place of `urn:cap:resmud:play`.
+fn alice_with_play_scope(h: &Host, play: &str) -> resmud::ikigai_core::Capability {
+    let mut scopes: Vec<String> = h
+        .alice()
+        .scopes()
+        .unwrap()
+        .iter()
+        .filter(|scope| scope.starts_with("urn:cap:fs:"))
+        .cloned()
+        .collect();
+    scopes.push(play.into());
+    resmud::ikigai_core::Capability::scoped(scopes)
+        .with_principal(&resmud::character_iri("alice"))
+        .unwrap()
+}
+
+/// WR-01 of the phase 4 review, D-13: `go` checks the exact grant to play on every move, not
+/// only at a border. A session holding only a scope whose text begins with the grant's (a
+/// realm-local grant for another realm, or another word that merely starts the same) passes
+/// the declared family floor, and may still not walk from the kitchen to the garden, inside
+/// the first realm: Denied, naming the grant and where she was going, and nothing is written.
+#[test]
+fn a_move_within_a_realm_takes_the_grant_to_play_itself() {
+    for play in [
+        "urn:cap:resmud:play:realm:id:grove",
+        "urn:cap:resmud:play:realm:id:first",
+        "urn:cap:resmud:playback-observer",
+    ] {
+        let h = Host::traveling("kitchen", &["lamp"], |_| {});
+        let session = alice_with_play_scope(&h, play);
+        let before = h.snapshot();
+        let refused = h.play_as(
+            "sink urn:resmud:verb:name:go east",
+            &session,
+            resmud::corridor("alice"),
+        );
+        assert!(
+            matches!(refused, Err(resmud::ikigai_core::Error::Denied(_))),
+            "{play}: {refused:?}"
+        );
+        assert_eq!(
+            said(&refused),
+            "You may not go east: going to the garden takes the grant to play, which this session does not hold.",
+            "{play}"
+        );
+        assert_eq!(before, h.snapshot(), "{play}: something was written");
+    }
+    // The grant to play itself walks.
+    let h = Host::traveling("kitchen", &["lamp"], |_| {});
+    let session = alice_with_play_scope(&h, "urn:cap:resmud:play");
+    assert_eq!(
+        h.play_as(
+            "sink urn:resmud:verb:name:go east",
+            &session,
+            resmud::corridor("alice")
+        )
+        .unwrap(),
+        "You go east, to the garden."
+    );
 }
 
 #[test]
