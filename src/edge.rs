@@ -33,7 +33,7 @@
 //!       "Customs judge what you carry, never who you are"). A refusal is `Conflict` in the
 //!       shape's own words ("You cannot go west: the war golem is a weapon, and the first realm
 //!       admits none."), nothing is written, and what she carries is not judged; customs that
-//!       cannot judge her refuse the crossing as for a thing she carries;
+//!       cannot judge her refuse the crossing, said of her ("cannot judge what you are");
 //!    4. what she brings in: the destination's customs over each thing she carries, through
 //!       its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`).
 //!       Only an answer that says `rml:customs` and no `rml:refusal` admits a thing. A thing
@@ -160,7 +160,7 @@
 //! | `go` without the grant to play itself, within a realm or into another | `Denied` |
 //! | `go` into another realm through no portal both realms accept, or through two | `Conflict` |
 //! | `go` into a realm whose customs refuse the traveler herself | `Conflict` |
-//! | `go` into a realm whose customs cannot judge a thing she carries | `Conflict` |
+//! | `go` into a realm whose customs cannot judge the traveler or a thing she carries | `Conflict` |
 //! | `go` whose atom kept changing, attempt after attempt | `Conflict` |
 //! | `take` a thing that is not here, does not exist, or the room's realm does not admit | `Conflict` |
 //! | `drop` a thing the actor does not carry, or the realm she is in does not admit | `Conflict` |
@@ -960,14 +960,15 @@ async fn customs(
 /// closure there (`urn:resmud:realm:id:{realm}:customs:character:id:{c}`): what she is, never
 /// who. An admission is `Ok`. A refusal is `Conflict`, "you cannot go {bearing}: " and then the
 /// customs' lines, joined as the verb runner joins its own ("; "). Customs that cannot judge
-/// her refuse the crossing (fail closed), unless the read met a file being replaced, which the
-/// attempt reads again.
+/// her refuse the crossing (fail closed, [`could_not_judge`]), said of her ("the first realm
+/// cannot judge what you are"), never of what she carries (D-15), unless the read met a file
+/// being replaced, which the attempt reads again.
 async fn traveler(inv: &Invocation<'_>, me: &str, there: &str, bearing: &str) -> Result<()> {
     let name = format!("urn:resmud:realm:id:{there}:customs:character:id:{me}");
     let answer = match inv.source(&iri(&name)).await {
         Ok(answer) => answer,
         Err(e) if read_again(&e) => return Err(e),
-        Err(e) => return Err(could_not_judge(inv, there, bearing, "what you carry", &e).await),
+        Err(e) => return Err(could_not_judge(inv, there, bearing, "what you are", &e).await),
     };
     if admits_named(&answer.bytes, there, &character_iri(me)) {
         return Ok(());
@@ -989,13 +990,13 @@ async fn traveler(inv: &Invocation<'_>, me: &str, there: &str, bearing: &str) ->
     match lines {
         Ok(lines) if !lines.is_empty() => Err(cannot(bearing, lines.join("; "))),
         Err(e) if read_again(&e) => Err(e),
-        Err(e) => Err(could_not_judge(inv, there, bearing, "what you carry", &e).await),
+        Err(e) => Err(could_not_judge(inv, there, bearing, "what you are", &e).await),
         // An answer that neither admits her nor says why: the state saying no, never retried.
         Ok(_) => Err(could_not_judge(
             inv,
             there,
             bearing,
-            "what you carry",
+            "what you are",
             &Error::Conflict("customs neither admitted nor refused".into()),
         )
         .await),

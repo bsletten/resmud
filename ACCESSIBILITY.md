@@ -49,7 +49,9 @@ emits, as `text/plain; charset=utf-8`:
   garden takes the grant to play, which this session does not hold.`); a traveler the
   destination's customs refuse for what it is, in the realm's own words and never naming its
   player (`You cannot go west: the war golem is a weapon, and the first realm admits none.`); a
-  destination whose customs cannot judge something she carries, which names it and says to try
+  destination whose customs cannot judge the traveler herself, said of her (`You cannot go west:
+  the first realm cannot judge what you are, so you did not go.`); a destination whose customs
+  cannot judge something she carries, which names it and says to try
   again only when that can help (`You cannot go west: the first realm cannot judge the ghost you
   carry, so you did not go.`; when the failure may pass, `… could not judge the ghost you carry
   just now, so you did not go: try again.`); and a crossing
