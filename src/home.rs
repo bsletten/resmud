@@ -31,7 +31,9 @@
 //! realm she never crossed into (placed, or made, by a host of one realm, which judges no
 //! character). Everything she does starts from where she is, so [`place`] answers her place
 //! only where the realm of it admits her, and refuses otherwise: one name, read first by every
-//! way she plays, says no for all of them. A host of one realm keeps the composition.
+//! way she plays but `go`, says no for all of them. `go` reads where she stands from her own
+//! atom and is not judged there (D-19): a traveler can always leave, and the realm she goes
+//! into judges her at its border. A host of one realm keeps the composition.
 //!
 //! **Why the lists are checked when the host opens.** The union reads a file from whichever
 //! directory holds it, and the home realm comes from the lists, so a hand-edited list could
@@ -303,14 +305,19 @@ async fn unjudged(inv: &Invocation<'_>, room: &str, realm: &str, transient: bool
 ///
 /// Everything a character does starts from where she is: her look and what she sees are read
 /// in the room of her place, her inventory and a look at a name in the realm of it
-/// ([`current`]), and `go`, `take` and `drop` each read it first. So a character the realm she
-/// stands in refuses cannot act there at all, however she came to stand there (a border judged
-/// her when she crossed; a host of one realm on the same base, which judges no character, may
-/// have placed her, or made her, in a room of another realm). The refusal is `Conflict`: the
+/// ([`current`]), and `take` and `drop` each read it first. So a character the realm she
+/// stands in refuses cannot act there but to leave, however she came to stand there (a border
+/// judged her when she crossed; a host of one realm on the same base, which judges no
+/// character, may have placed her, or made her, in a room of another realm). `go` does not read
+/// this name: it reads where she stands from the stored `place` query over her own atom, in
+/// code (`edge::standing`), because a traveler can always leave (D-19); the realm she goes
+/// into judges her at its own border, and what she carries is read from her carries atom, not
+/// through [`current`], so nothing `go` reads goes through this judgment. The refusal is
+/// `Conflict`: the
 /// shape's own lines ("you cannot act in the garden: the war golem is a weapon, and the first
 /// realm admits none"); a realm that cannot judge her, or a room no realm here holds, refuses
 /// too (fail closed), saying to try again only when that can help (D-15). A read that met her
-/// atom being replaced is handed back as it is, so `go` reads it all again.
+/// atom being replaced is handed back as it is, so `take` and `drop` read it again.
 ///
 /// An answer that is not one room's key (she is in no room, or in two) is answered as the
 /// query gives it: there is no realm to judge her by, and everything that reads it already

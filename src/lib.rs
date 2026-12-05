@@ -28,7 +28,7 @@
 //!   directory holds the file, answers a thing's or a room's home realm from the realms' world
 //!   lists, and will not open when a list and the directories disagree; and a character's place
 //!   there, answered only where the realm of it admits her by its customs, so a character a
-//!   realm refuses cannot act in it (D-17), which only an endpoint can say;
+//!   realm refuses cannot act in it but to leave (D-17, D-19), which only an endpoint can say;
 //! - `customs`: a thing's closure in a realm (what the realm's stored entailment says it is,
 //!   in core terms) and that realm's customs over it, each run in a corridor confined to the
 //!   graphs it names, which only an invocation can do; the same for a traveler, judged as a
@@ -679,8 +679,9 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         );
     // Where a character is, in a host of several realms: her place, answered only where the
     // realm of it admits her (D-17), so a character a realm refuses cannot act in it however
-    // she came to stand there. A host of one realm keeps the composition, and judges no
-    // character where she stands.
+    // she came to stand there, but to leave: `go` does not read this name (D-19, see
+    // `edge::standing`). A host of one realm keeps the composition, and judges no character
+    // where she stands.
     if !one {
         realm_names = realm_names.bind(
             template("urn:resmud:character:id:{character}:place"),

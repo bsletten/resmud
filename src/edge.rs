@@ -3,15 +3,19 @@
 //!
 //! **Why this is code.** Each changes state and can refuse, and a refusal is part of its
 //! contract: a generic composer cannot say *no*. Everything else each one needs is a name:
-//! the actor's place (`urn:resmud:character:id:{c}:place`), where an exit leads and whether an
-//! atom holds a thing (stored queries), and each rewritten atom (the stored `relocate`, `put`
-//! and `remove` CONSTRUCTs). The only things an edge does itself are decide, order the writes
-//! and write the answers to the atoms' files.
+//! the actor's place (`urn:resmud:character:id:{c}:place` for `take` and `drop`, which a host
+//! of several realms answers only where the realm of it admits her, D-17; for `go`, the stored
+//! `place` query over her own atom, never judged where she stands, D-19), where an exit leads
+//! and whether an atom holds a thing (stored queries), and each rewritten atom (the stored
+//! `relocate`, `put` and `remove` CONSTRUCTs). The only things an edge does itself are decide,
+//! order the writes and write the answers to the atoms' files.
 //!
 //! **The border.** An exit whose room is in another realm is a border, and `go` is the one
 //! edge that crosses it (docs/design/travel.md, "Code": the border is the only new code that
 //! writes). It decides and can refuse, and it writes, so it is an edge; everything it reads is
-//! a name. In order, from where the traveler is:
+//! a name. In order, from where the traveler is, read from her own atom and never judged there:
+//! a traveler can always leave, so the realm she stands in does not stop her going (D-19), and
+//! the realm she goes into judges her at its border, as every crossing is judged:
 //!
 //! 1. the exit on that bearing, and the room it leads to, which this world must hold, in a
 //!    realm it hosts (a room's home realm, `urn:resmud:room:id:{room}:realm`); a way that leads
@@ -55,7 +59,8 @@
 //! realm's customs.
 //!
 //! **Each attempt is the whole border** (D-08). An attempt reads the version of her atom
-//! (`character/{me}.ttl`) FIRST, then her place, and judges every step above from that read;
+//! (`character/{me}.ttl`) FIRST, then her place (the stored `place` over that atom), and judges
+//! every step above from that read;
 //! its one write carries `if-match` with that version. A `Conflict` means her atom changed
 //! after the attempt read it (another `go`, or her own verb), so nothing it judged can be
 //! trusted: it is thrown away, and the next attempt starts again from the version and the
@@ -162,6 +167,7 @@
 //! | `go` into a realm whose customs refuse the traveler herself | `Conflict` |
 //! | `go` into a realm whose customs cannot judge the traveler or a thing she carries | `Conflict` |
 //! | `go` whose atom kept changing, attempt after attempt | `Conflict` |
+//! | `take`/`drop` in a room whose realm refuses her, or cannot judge her, in a host of several realms (never `go`: D-19) | `Conflict` |
 //! | `take` a thing that is not here, does not exist, or the room's realm does not admit | `Conflict` |
 //! | `drop` a thing the actor does not carry, or the realm she is in does not admit | `Conflict` |
 //! | `take`/`drop` that loses a race for the thing, or for an atom that kept changing | `Conflict` |
@@ -202,20 +208,55 @@ pub(crate) fn actor(inv: &Invocation<'_>) -> Result<String> {
         .ok_or_else(|| Error::Denied(NOT_PLAYING.into()))
 }
 
-/// The key of the room `character` is in, read through its `:place` composition. A
+/// The key of the room `character` is in, read through her `:place`
+/// (`urn:resmud:character:id:{c}:place`): a composition in a host of one realm, and in a host of
+/// several answered only where the realm of that room admits her (D-17), so `take` and `drop`
+/// refuse, as every way she plays but `go` does, in a room whose realm refuses her. A
 /// character the realm has no atom for is not playing in it.
 pub(crate) async fn place(inv: &Invocation<'_>, character: &str) -> Result<String> {
-    let answer = match inv
+    let answer = inv
         .source(&iri(&format!("{}:place", character_iri(character))))
         .await
-    {
-        Ok(answer) => answer,
+        .map(|answer| String::from_utf8_lossy(&answer.bytes).into_owned());
+    room_of(answer)
+}
+
+/// Where character `me` stands, for `go` alone (D-19): the stored `place` query over her own
+/// atom, which is how a host of one realm composes her `:place`, and never the `:place` a host
+/// of several realms judges (D-17). A traveler can always leave, so a realm that refuses her
+/// where she stands stops everything she does there but going: the realm she goes into still
+/// judges her at its own border ([`border`]), so leaving never carries her into a realm that
+/// refuses her. Within the realm she stands in there is no border, so a way that stays in it is
+/// walked as any is: she may have to cross the realm to reach a way out of it.
+///
+/// **Why this is code and not a second name.** An unjudged place bound under a name of its own
+/// would be a place any reader could read: a look, a corridor or a template pointed at it would
+/// be a way around D-17 for more than leaving. Read here, inside the one edge that may leave,
+/// the exemption is `go`'s and nothing else's, and there is no new name to guard. What it reads
+/// is no secret: her own atom says where she is.
+async fn standing(inv: &Invocation<'_>, me: &str) -> Result<String> {
+    let name = character_iri(me);
+    let answer = select(
+        inv,
+        ArgRef::Reference(iri("urn:resmud:query:id:place")),
+        &name,
+        json!({ "subject": uri(&name) }),
+    )
+    .await
+    .map(|lines| lines.join("\n"));
+    room_of(answer)
+}
+
+/// The room a read of her place answered: its key, `Denied` for a character the realm has no
+/// atom for (she is not playing in it), or `Conflict` for an answer that is not one room's key.
+fn room_of(answer: Result<String>) -> Result<String> {
+    let room = match answer {
+        Ok(room) => room.trim().to_string(),
         Err(Error::NotFound(_) | Error::Unresolved(_)) => {
             return Err(Error::Denied(NOT_PLAYING.into()))
         }
         Err(e) => return Err(e),
     };
-    let room = String::from_utf8_lossy(&answer.bytes).trim().to_string();
     if is_key(&room) {
         Ok(room)
     } else {
@@ -910,12 +951,42 @@ fn unjudged_crossing(bearing: &str, who: &str, what: &str, transient: bool) -> E
     }
 }
 
-/// The customs of realm `there` over everything character `me` carries, each thing through
-/// its closure in that realm (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`), for a
-/// crossing out of realm `here`. Only an answer that says `rml:customs` and no `rml:refusal`
-/// admits a thing. A thing refused stays behind (D-01): its sentence, "The {word} stays behind
-/// in {here}.", by its face in the realm she leaves (Q10), in the order of those words. A thing
-/// that cannot be judged refuses the whole crossing (fail closed, [`could_not_judge`]), unless the read met a file
+/// The things character `me` carries, by key: every `rm:carries` of a thing in her own carries
+/// atom (`urn:resmud:character:id:{c}:carries`), and nothing else read. Not her `:carries:graph`,
+/// which asks for the customs of the realm she is in (D-07), and so her judged place (D-17): a
+/// crossing judges what she carries by the customs of the realm she goes into, never the one she
+/// leaves, and `go` alone is not judged where she stands (D-19, [`standing`]).
+async fn carried(inv: &Invocation<'_>, me: &str) -> Result<Vec<String>> {
+    let name = character_iri(me);
+    let lines = select(
+        inv,
+        ArgRef::Inline(
+            format!(
+                "SELECT ?line ?subject WHERE {{ ?subject <{VOCABULARY}carries> ?thing . \
+                 FILTER(STRSTARTS(STR(?thing), \"urn:resmud:thing:id:\")) \
+                 BIND(STR(?thing) AS ?line) }} ORDER BY ?line"
+            )
+            .into_bytes(),
+        ),
+        &format!("{name}:carries"),
+        json!({ "subject": uri(&name) }),
+    )
+    .await?;
+    Ok(lines
+        .iter()
+        .filter_map(|line| line.trim().strip_prefix("urn:resmud:thing:id:"))
+        .filter(|key| is_key(key))
+        .map(str::to_string)
+        .collect())
+}
+
+/// The customs of realm `there` over everything character `me` carries ([`carried`]), each
+/// thing through its closure in that realm
+/// (`urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`), for a crossing out of realm
+/// `here`. Only an answer that says `rml:customs` and no `rml:refusal` admits a thing. A thing
+/// refused stays behind (D-01): its sentence, "The {word} stays behind in {here}.", by its face
+/// in the realm she leaves (Q10), in the order of those words. A thing that cannot be judged
+/// refuses the whole crossing (fail closed, [`could_not_judge`]), unless the read met a file
 /// being replaced, which the attempt reads again. What the traveler carries is read, never
 /// written.
 async fn customs(
@@ -924,17 +995,12 @@ async fn customs(
     (here, there): (&str, &str),
     bearing: &str,
 ) -> Result<Vec<String>> {
-    let carried = line_of(inv, &format!("{}:carries:graph", character_iri(me))).await?;
-    let things: Vec<&str> = carried
-        .lines()
-        .filter_map(|line| line.trim().strip_prefix("urn:resmud:thing:id:"))
-        .filter(|key| is_key(key))
-        .collect();
+    let things = carried(inv, me).await?;
     if things.is_empty() {
         return Ok(Vec::new());
     }
     let mut behind = Vec::new();
-    for key in things {
+    for key in &things {
         match judged(inv, there, key).await {
             Ok(true) => {}
             Ok(false) => behind.push((face_word(inv, here, key).await?, key.to_string())),
@@ -1093,7 +1159,10 @@ async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Re
 ///
 /// Each attempt is the whole border, judged from one read (D-08): the version of her atom
 /// (`character/{me}.ttl`) is read FIRST, then her place, and everything the border judges
-/// follows from that place; the one write sends `if-match` with that version. A `Conflict`
+/// follows from that place; the one write sends `if-match` with that version. Her place is
+/// where she stands (`standing`), never judged there: in a host of several realms, a
+/// character the realm she stands in refuses may still go, and do nothing else (D-19), and
+/// the realm she goes into judges her at its border. A `Conflict`
 /// means her atom changed after the attempt read it, so nothing it judged can be trusted: the
 /// attempt is thrown away and the next starts again from the version and the place. After
 /// `ATTEMPTS` attempts she does not move, and is told so.
@@ -1151,8 +1220,9 @@ pub fn go() -> AsyncFnEndpoint {
                     Err(e) => return Err(e),
                 };
                 // A read that met her atom (or a file the border reads) being replaced means
-                // this attempt read something already gone: judge it all again.
-                let room = match place(inv, &me).await {
+                // this attempt read something already gone: judge it all again. Where she
+                // stands, never judged there: a traveler can always leave (D-19).
+                let room = match standing(inv, &me).await {
                     Err(e) if read_again(&e) => continue,
                     read => read?,
                 };
