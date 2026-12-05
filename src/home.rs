@@ -26,6 +26,13 @@
 //! can fix an answer only as an argument, never splice it into the name it forwards to
 //! (`urn:resmud:room:id:{room}:realm`), so one read is made after the other here.
 //!
+//! **Why her place is code, in a host of several realms** (D-17). A border judges a traveler
+//! when she crosses, but a character's atom is every host's on the base, so she may stand in a
+//! realm she never crossed into (placed, or made, by a host of one realm, which judges no
+//! character). Everything she does starts from where she is, so [`place`] answers her place
+//! only where the realm of it admits her, and refuses otherwise: one name, read first by every
+//! way she plays, says no for all of them. A host of one realm keeps the composition.
+//!
 //! **Why the lists are checked when the host opens.** The union reads a file from whichever
 //! directory holds it, and the home realm comes from the lists, so a hand-edited list could
 //! give a thing a home whose directory does not hold it, and two realms holding one key would
@@ -37,11 +44,14 @@
 use std::collections::BTreeMap;
 
 use ikigai_core::{
-    ArgSpec, AsyncFnEndpoint, Description, Error, Invocation, Iri, Request, Result, Verb,
+    ArgRef, ArgSpec, AsyncFnEndpoint, Description, Error, Invocation, Iri, Request, Result, Verb,
 };
+use serde_json::json;
 
-use crate::query::text;
-use crate::{iri, is_key, Realm};
+use crate::edge::read_again;
+use crate::query::{select, text, uri};
+use crate::sight::admits_named;
+use crate::{iri, is_key, Realm, LOCAL_VOCABULARY};
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
 
@@ -248,6 +258,144 @@ pub(crate) fn current(realms: Vec<String>) -> AsyncFnEndpoint {
             .summary(
                 "The key of the home realm of the room the character's atom places it in, as \
                  plain text; in a host of one realm, that realm.",
+            )
+            .verb(Verb::Source)
+            .verb(Verb::Meta)
+            .input(
+                ArgSpec::new("character")
+                    .summary("the character's key")
+                    .class(XSD_STRING)
+                    .binding(),
+            )
+            .output("text/plain;charset=utf-8"),
+    )
+}
+
+/// The refusal for a character who may not act in room `room`, and why: `Conflict`, the state
+/// of the world saying no, never `Denied` (she lacks no grant), in words that name the room by
+/// its key and no IRI.
+fn cannot_act(room: &str, why: impl std::fmt::Display) -> Error {
+    Error::Conflict(format!("you cannot act in the {room}: {why}"))
+}
+
+/// The refusal for a character in room `room` that realm `realm` cannot judge: fail closed. It
+/// says to try again only when `transient` (`Error::is_transient`, ikigai-core's own judgment)
+/// says trying again can help (D-15).
+async fn unjudged(inv: &Invocation<'_>, room: &str, realm: &str, transient: bool) -> Error {
+    let who = crate::customs::said(inv, realm).await;
+    if transient {
+        cannot_act(
+            room,
+            format!("{who} could not judge what you are just now, so try again"),
+        )
+    } else {
+        cannot_act(room, format!("{who} cannot judge what you are"))
+    }
+}
+
+/// Where a character is, in a host of several realms, bound at
+/// `urn:resmud:character:id:{character}:place` there and nowhere else: the key of the room her
+/// own atom places her in, read by the stored `place` query over her atom exactly as a host of
+/// one realm reads it, and answered only when the realm of that room admits HER where she
+/// stands (D-17): its customs over her own closure there
+/// (`urn:resmud:realm:id:{realm}:customs:character:id:{c}`, the name `go`'s border reads for a
+/// traveler), what she is and never who plays her.
+///
+/// Everything a character does starts from where she is: her look and what she sees are read
+/// in the room of her place, her inventory and a look at a name in the realm of it
+/// ([`current`]), and `go`, `take` and `drop` each read it first. So a character the realm she
+/// stands in refuses cannot act there at all, however she came to stand there (a border judged
+/// her when she crossed; a host of one realm on the same base, which judges no character, may
+/// have placed her, or made her, in a room of another realm). The refusal is `Conflict`: the
+/// shape's own lines ("you cannot act in the garden: the war golem is a weapon, and the first
+/// realm admits none"); a realm that cannot judge her, or a room no realm here holds, refuses
+/// too (fail closed), saying to try again only when that can help (D-15). A read that met her
+/// atom being replaced is handed back as it is, so `go` reads it all again.
+///
+/// An answer that is not one room's key (she is in no room, or in two) is answered as the
+/// query gives it: there is no realm to judge her by, and everything that reads it already
+/// refuses it. A host of one realm does not bind this: its `:place` is the composition, and it
+/// judges no character where she stands.
+///
+/// **Why this is code.** It says no, which no composition can (the same reason `sight::seen` is
+/// code); and the realm to judge her by is an answer (the home realm of the room of her place),
+/// which a named request cannot splice into the customs name it reads.
+pub(crate) fn place() -> AsyncFnEndpoint {
+    let id = "resmud-place";
+    AsyncFnEndpoint::new(id, move |inv| {
+        Box::pin(async move {
+            let key = inv
+                .bindings
+                .get("character")
+                .unwrap_or_default()
+                .to_string();
+            if !is_key(&key) {
+                return Err(Error::InvalidArgument {
+                    name: "character".into(),
+                    detail: format!("\"{key}\" is not the name of a character"),
+                });
+            }
+            let name = format!("urn:resmud:character:id:{key}");
+            let room = select(
+                inv,
+                ArgRef::Reference(iri("urn:resmud:query:id:place")),
+                &name,
+                json!({ "subject": uri(&name) }),
+            )
+            .await?
+            .join("\n");
+            if !is_key(&room) {
+                return Ok(text(room).cacheable());
+            }
+            let realm = match inv
+                .source(&iri(&format!("urn:resmud:room:id:{room}:realm")))
+                .await
+            {
+                Ok(answer) => String::from_utf8_lossy(&answer.bytes).trim().to_string(),
+                Err(e) if read_again(&e) => return Err(e),
+                Err(_) => String::new(),
+            };
+            if !is_key(&realm) {
+                return Err(cannot_act(&room, "no realm here holds it"));
+            }
+            let customs = format!("urn:resmud:realm:id:{realm}:customs:character:id:{key}");
+            let answer = match inv.source(&iri(&customs)).await {
+                Ok(answer) => answer,
+                Err(e) if read_again(&e) => return Err(e),
+                Err(e) => return Err(unjudged(inv, &room, &realm, e.is_transient()).await),
+            };
+            if admits_named(&answer.bytes, &realm, &name) {
+                return Ok(text(room).cacheable());
+            }
+            let refusals = select(
+                inv,
+                ArgRef::Inline(
+                    format!(
+                        "SELECT ?line WHERE {{ ?it <{LOCAL_VOCABULARY}refusal> ?refusal . \
+                         BIND(STR(?refusal) AS ?line) }} ORDER BY ?line"
+                    )
+                    .into_bytes(),
+                ),
+                &customs,
+                json!({}),
+            )
+            .await;
+            match refusals {
+                Ok(lines) if !lines.is_empty() => Err(cannot_act(&room, lines.join("; "))),
+                Err(e) if read_again(&e) => Err(e),
+                Err(e) => Err(unjudged(inv, &room, &realm, e.is_transient()).await),
+                // An answer that neither admits her nor says why: the state saying no.
+                Ok(_) => Err(unjudged(inv, &room, &realm, false).await),
+            }
+        })
+    })
+    .with_description(
+        Description::new(id)
+            .title("Where a character is, where she may act")
+            .summary(
+                "The key of the room the character's own atom places her in, answered only when \
+                 the realm of that room admits her by its customs over her own closure; \
+                 otherwise a refusal in plain words.",
             )
             .verb(Verb::Source)
             .verb(Verb::Meta)
