@@ -356,7 +356,8 @@ fn a_raw_read_at_the_door_of_a_thing_the_realm_refuses_answers_as_look_does() {
 /// write: an error is never an admission, and never a thing left behind either. Trying again
 /// cannot help, so the sentence never says to (D-15). Customs judge the traveler herself
 /// first, and these shapes cannot judge her either, so it is her it names: what she is. Since
-/// D-17 a realm judges her where she stands too, so one that cannot judge her stops her there.
+/// D-17 a realm judges her where she stands too, so one that cannot judge her stops her there,
+/// but for leaving (D-19).
 #[test]
 fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
     let h = Host::traveling("glade", &["lamp", "blaster"], |base| {
@@ -400,6 +401,15 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
         );
     }
     assert_eq!(before, h.snapshot(), "something was written");
+    // But she may leave (D-19): out into the grove, which can judge her and the lamp.
+    assert_eq!(
+        h.play("sink urn:resmud:verb:name:go east").unwrap(),
+        "You go east, to the glade."
+    );
+    assert_eq!(
+        inventory(&h),
+        "You carry the lamp. A brass lamp, dull with age."
+    );
 }
 
 /// D-15: a carried thing no realm can ever judge refuses the crossing in plain words that name
@@ -1151,10 +1161,9 @@ fn a_golem_that_says_what_it_is_through_its_own_word_for_type_is_refused_at_the_
 /// (a property of its own made a subproperty of rdfs:subClassOf) cannot be judged anywhere,
 /// and the refusal says so of her, what she is, never of what she carries (she carries
 /// nothing), and never says to try again, which could not help. Every realm here shares one
-/// way to reason, so the grove she stands in cannot judge her either, and since D-17 she is
-/// judged where she stands before she plays: she does not reach the border, and nothing is
-/// written. (`a_crossing_whose_customs_cannot_be_judged_is_refused` pins the border's own
-/// sentence for a traveler only the destination cannot judge.)
+/// way to reason, so the grove she stands in cannot judge her either: since D-17 she cannot
+/// act there, but `go` is not judged where she stands (D-19), so she reaches the border, and
+/// the first realm says it cannot judge her. Nothing is written.
 #[test]
 fn a_traveler_no_realm_can_judge_is_told_so_of_herself() {
     let h = Host::traveling("glade", &[], |base| {
@@ -1179,6 +1188,15 @@ fn a_traveler_no_realm_can_judge_is_told_so_of_herself() {
     });
     let before = h.everything();
     let refused = h.play_golem("sink urn:resmud:verb:name:go west");
+    assert!(
+        matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+        "{refused:?}"
+    );
+    assert_eq!(
+        said(&refused),
+        "You cannot go west: the first realm cannot judge what you are, so you did not go."
+    );
+    let refused = h.play_golem("source urn:resmud:look");
     assert!(
         matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
         "{refused:?}"
@@ -1300,9 +1318,11 @@ fn every_file(base: &std::path::Path) -> std::collections::BTreeMap<PathBuf, Vec
     out
 }
 
-/// Each way `character` might play, in a host of several realms: its look, what it carries,
-/// what it sees, a look at a name, the realm it is in, and each move. Each is refused as
-/// Conflict in `sentence`, plain words that name no IRI, and so is each word at the door.
+/// Each way `character` might play, in a host of several realms, but `go`: its look, what it
+/// carries, what it sees, a look at a name, the realm it is in, `take` and `drop`. Each is
+/// refused as Conflict in `sentence`, plain words that name no IRI, and so is each word at the
+/// door. `go` is not among them: a traveler may always leave (D-19), so each test says what
+/// `go` does on its own ([`goes`], [`go_is_refused`]).
 fn cannot_act(together: &Together, character: &str, sentence: &str) {
     for line in [
         "source urn:resmud:look".to_string(),
@@ -1312,8 +1332,6 @@ fn cannot_act(together: &Together, character: &str, sentence: &str) {
         format!("source urn:resmud:character:id:{character}:sees"),
         format!("source urn:resmud:character:id:{character}:place"),
         format!("source urn:resmud:character:id:{character}:realm"),
-        "sink urn:resmud:verb:name:go west".to_string(),
-        "sink urn:resmud:verb:name:go east".to_string(),
         "sink urn:resmud:verb:name:take lamp".to_string(),
         "sink urn:resmud:verb:name:drop lamp".to_string(),
     ] {
@@ -1327,7 +1345,7 @@ fn cannot_act(together: &Together, character: &str, sentence: &str) {
         assert!(!said.contains("urn:"), "{line}: {said}");
     }
     let door = together.door(character);
-    for word in ["look", "look garden", "go west", "take lamp", "drop lamp"] {
+    for word in ["look", "look garden", "take lamp", "drop lamp"] {
         match door.eval(word) {
             resmud::door::Turn::Refused { said, .. } => assert_eq!(said, sentence, "{word}"),
             other => panic!("{word}: {other:?}"),
@@ -1335,16 +1353,90 @@ fn cannot_act(together: &Together, character: &str, sentence: &str) {
     }
 }
 
-/// D-17: in a host of several realms a character is judged by the customs of the realm she
-/// stands in before she plays, not only at a border she crosses. A verb run in a host of the
-/// first realm alone, which judges no character, seats the war golem in the garden. Hosted
-/// with the others, the first realm refuses the golem where it stands, by entailment (it does
-/// damage, so it is a weapon), so it cannot play there at all, each way refused in the shape's
-/// own words, and nothing is written. Its atom still says the garden. The host of the first
-/// realm alone is unchanged, and alice, whom the first realm admits, plays beside it as
-/// always.
-#[test]
-fn a_character_the_realm_she_stands_in_refuses_cannot_act_there() {
+/// How a `go` is sent in [`goes`] and [`go_is_refused`]: a REPL line through the kernel, or a
+/// word at the door.
+#[derive(Clone, Copy, Debug)]
+enum By {
+    Play,
+    Door,
+}
+
+/// `character` goes `bearing`, sent `by`, and is told `want`. The only file written is her own
+/// character atom (a move writes the mover's place and nothing else).
+fn goes(
+    together: &Together,
+    base: &std::path::Path,
+    character: &str,
+    by: By,
+    bearing: &str,
+    want: &str,
+) {
+    let before = every_file(base);
+    let said = match by {
+        By::Play => together
+            .play(
+                character,
+                &format!("sink urn:resmud:verb:name:go {bearing}"),
+            )
+            .unwrap_or_else(|e| panic!("go {bearing}: {e:?}")),
+        By::Door => match together.door(character).eval(&format!("go {bearing}")) {
+            resmud::door::Turn::Said(said) => said,
+            other => panic!("go {bearing}: {other:?}"),
+        },
+    };
+    assert_eq!(said, want, "go {bearing} by {by:?}");
+    let after = every_file(base);
+    let atom = PathBuf::from(format!("character/{character}.ttl"));
+    assert_ne!(
+        before.get(&atom),
+        after.get(&atom),
+        "her place was not written"
+    );
+    let others = |m: &std::collections::BTreeMap<PathBuf, Vec<u8>>| {
+        m.iter()
+            .filter(|(path, _)| **path != atom)
+            .map(|(path, bytes)| (path.clone(), bytes.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        others(&before),
+        others(&after),
+        "go {bearing} wrote more than her place"
+    );
+}
+
+/// `character` going `bearing` is refused as Conflict in `sentence`, plain words that name no
+/// IRI, both as a REPL line and as a word at the door, and nothing is written.
+fn go_is_refused(
+    together: &Together,
+    base: &std::path::Path,
+    character: &str,
+    bearing: &str,
+    sentence: &str,
+) {
+    let before = every_file(base);
+    let refused = together.play(
+        character,
+        &format!("sink urn:resmud:verb:name:go {bearing}"),
+    );
+    assert!(
+        matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+        "go {bearing}: {refused:?}"
+    );
+    let said = said(&refused);
+    assert_eq!(said, sentence, "go {bearing}");
+    assert!(!said.contains("urn:"), "{said}");
+    match together.door(character).eval(&format!("go {bearing}")) {
+        resmud::door::Turn::Refused { said, .. } => assert_eq!(said, sentence, "go {bearing}"),
+        other => panic!("go {bearing}: {other:?}"),
+    }
+    assert_eq!(before, every_file(base), "something was written");
+}
+
+/// The war golem seated in the garden by a verb ([`SEAT`]) run in a host of the first realm
+/// alone, which judges no character where it stands, on a base the realms share
+/// ([`first_alone_on_a_shared_base`]); and its atom as the verb wrote it.
+fn golem_seated_in_the_garden() -> (World, String) {
     let w = first_alone_on_a_shared_base();
     w.publish("seat", SEAT);
     let golem = resmud::player(&w.realm, "golem");
@@ -1365,6 +1457,22 @@ fn a_character_the_realm_she_stands_in_refuses_cannot_act_there() {
         ),
         "{atom}"
     );
+    (w, atom)
+}
+
+/// D-17: in a host of several realms a character is judged by the customs of the realm she
+/// stands in before she plays, not only at a border she crosses. A verb run in a host of the
+/// first realm alone, which judges no character, seats the war golem in the garden. Hosted
+/// with the others, the first realm refuses the golem where it stands, by entailment (it does
+/// damage, so it is a weapon), so it cannot play there but to leave (D-19,
+/// [`a_character_the_realm_she_stands_in_refuses_may_still_leave`]): each other way is refused
+/// in the shape's own words, and nothing is written. Its atom still says the garden. The host
+/// of the first realm alone is unchanged, and alice, whom the first realm admits, plays beside
+/// it as always.
+#[test]
+fn a_character_the_realm_she_stands_in_refuses_cannot_act_there() {
+    let (w, atom) = golem_seated_in_the_garden();
+    let golem = resmud::player(&w.realm, "golem");
     // A host of one realm judges no character where it stands: unchanged.
     assert!(w
         .play_as("source urn:resmud:look", &golem, resmud::corridor("golem"))
@@ -1426,10 +1534,126 @@ fn a_character_the_realm_she_stands_in_refuses_cannot_act_there() {
         .starts_with("A small walled garden."));
 }
 
+/// D-19: a traveler can always leave. The war golem the first realm refuses where it stands
+/// (above) may still `go`, and do nothing else: `go` alone is not judged where she stands. A way
+/// within the realm she stands in has no border, so it is walked as any is, and she is still
+/// refused everything but `go` in the room it leads to. A way out into a realm that admits her
+/// is walked, and there she plays. The realm she goes into still judges her at its own border,
+/// so going back into the realm that refuses her is refused in its own words, as any crossing
+/// is, and nothing is written. Each `go` writes her place and nothing else, through the door as
+/// through the kernel.
+#[test]
+fn a_character_the_realm_she_stands_in_refuses_may_still_leave() {
+    let (w, _) = golem_seated_in_the_garden();
+    let base = w.base();
+    let together = Together::open(base);
+    let refused_in = |room: &str| {
+        format!(
+            "You cannot act in the {room}: the war golem is a weapon, and the first realm admits \
+             none."
+        )
+    };
+    cannot_act(&together, "golem", &refused_in("garden"));
+    // Within the first realm: no border, and still refused everything but `go` there.
+    goes(
+        &together,
+        base,
+        "golem",
+        By::Play,
+        "west",
+        "You go west, to the kitchen.",
+    );
+    cannot_act(&together, "golem", &refused_in("kitchen"));
+    goes(
+        &together,
+        base,
+        "golem",
+        By::Door,
+        "east",
+        "You go east, to the garden.",
+    );
+    // Out of the first realm, into the grove, which admits her: there she plays.
+    goes(
+        &together,
+        base,
+        "golem",
+        By::Door,
+        "east",
+        "You go east, to the glade.",
+    );
+    assert_eq!(
+        together
+            .play("golem", "source urn:resmud:character:id:golem:place")
+            .unwrap(),
+        "glade"
+    );
+    assert!(together
+        .play("golem", "source urn:resmud:look")
+        .unwrap()
+        .starts_with("A quiet glade"));
+    // Back into the first realm: its border judges her, in its own words.
+    go_is_refused(
+        &together,
+        base,
+        "golem",
+        "west",
+        "You cannot go west: the war golem is a weapon, and the first realm admits none.",
+    );
+    assert_eq!(
+        together
+            .play("golem", "source urn:resmud:character:id:golem:place")
+            .unwrap(),
+        "glade"
+    );
+}
+
+/// D-19, the other half: leaving is never a way past a border. When the grove refuses weapons
+/// too, the war golem the first realm refuses in the garden cannot go out into the grove
+/// either: the grove judges her at its border in its own words, not the first realm's, and
+/// nothing is written. Within the first realm she still goes, and she still cannot act.
+#[test]
+fn a_character_the_realm_she_stands_in_refuses_leaves_only_into_a_realm_that_admits_her() {
+    let (w, atom) = golem_seated_in_the_garden();
+    let base = w.base();
+    // The grove's shapes, refusing weapons as the first realm's do, before the host opens:
+    // legislation is read when it starts.
+    let shapes = base.join("realm/grove/shape.ttl");
+    let mut text = std::fs::read_to_string(&shapes).unwrap();
+    text.push_str(
+        "\n<urn:resmud:realm:id:grove:shape:peace> a sh:NodeShape ;\n    \
+         sh:targetClass rm:Weapon ;\n    \
+         sh:not [ sh:class rm:Weapon ] ;\n    \
+         sh:message \"is a weapon, and the grove admits none\" .\n",
+    );
+    std::fs::write(&shapes, text).unwrap();
+    let together = Together::open(base);
+    go_is_refused(
+        &together,
+        base,
+        "golem",
+        "east",
+        "You cannot go east: the war golem is a weapon, and the grove admits none.",
+    );
+    assert_eq!(w.file("character/golem.ttl"), atom);
+    cannot_act(
+        &together,
+        "golem",
+        "You cannot act in the garden: the war golem is a weapon, and the first realm admits none.",
+    );
+    goes(
+        &together,
+        base,
+        "golem",
+        By::Play,
+        "west",
+        "You go west, to the kitchen.",
+    );
+}
+
 /// D-17, for a character a verb creates: a verb run in a host of the forge alone makes a
 /// character that says it is a weapon, which the forge admits, in the first realm's garden, a
 /// room the forge does not hold. Hosted with the others, the first realm refuses it where it
-/// stands, so it cannot play there at all, and nothing is written.
+/// stands, so it cannot play there but to leave (D-19), and nothing is written.
 #[test]
 fn a_weapon_a_verb_makes_in_another_realms_room_cannot_act_there() {
     let w = first_alone_on_a_shared_base();
@@ -1478,6 +1702,15 @@ fn a_weapon_a_verb_makes_in_another_realms_room_cannot_act_there() {
         "You cannot act in the garden: the brute is a weapon, and the first realm admits none.",
     );
     assert_eq!(before, every_file(w.base()), "something was written");
+    // It may still leave (D-19): out into the grove, which admits it.
+    goes(
+        &together,
+        w.base(),
+        "brute",
+        By::Door,
+        "east",
+        "You go east, to the glade.",
+    );
 }
 
 // ---- faces (D-02, PLAY-04) ---------------------------------------------------------------
