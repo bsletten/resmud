@@ -55,13 +55,14 @@ async fn read_text(inv: &Invocation<'_>, name: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&answer.bytes).trim().to_string())
 }
 
-/// The bytes a corridor is named by (its content id): every graph it serves, in order. Each
-/// part ends with a NUL.
+/// The bytes a corridor is named by (its content id): every graph it serves, in order, each
+/// after its length, so no two lists of parts make the same bytes, whatever bytes a graph
+/// holds (IN-03 of the phase 4 review: parts joined by NUL could, when a graph held a NUL).
 fn identity<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
     let mut identity = Vec::new();
     for part in parts {
+        identity.extend_from_slice(&(part.len() as u64).to_be_bytes());
         identity.extend_from_slice(part);
-        identity.push(0);
     }
     identity
 }
@@ -462,7 +463,8 @@ mod tests {
         // IN-03 of the phase 4 review: the cache keys a confined answer on the corridor's name,
         // so two different lists of graphs must never give the same identity, even when a
         // graph's bytes hold a NUL.
-        let pairs: [(&[&[u8]], &[&[u8]]); 3] = [
+        type Parts = &'static [&'static [u8]];
+        let pairs: [(Parts, Parts); 3] = [
             (&[b"a\0b", b"c"], &[b"a", b"b\0c"]),
             (&[b"data\0", b"shapes"], &[b"data", b"\0shapes"]),
             (&[b"x", b""], &[b"x\0"]),
