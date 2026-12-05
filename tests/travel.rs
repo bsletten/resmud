@@ -302,7 +302,8 @@ fn a_thing_the_realm_refuses_is_not_in_its_rooms_and_cannot_be_taken() {
 
 /// When the destination's customs cannot judge what she carries (here, the first realm's
 /// shapes are not something the check can read at all), the crossing is refused before any
-/// write: an error is never an admission, and never a thing left behind either.
+/// write: an error is never an admission, and never a thing left behind either. Trying again
+/// cannot help, so the sentence never says to (D-15): it names the thing it could not judge.
 #[test]
 fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
     let h = Host::traveling("glade", &["lamp", "blaster"], |base| {
@@ -314,7 +315,7 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
     });
     west_is_refused(
         &h,
-        "You cannot go west: the first realm could not judge what you carry, so you did not go: try again.",
+        "You cannot go west: the first realm cannot judge the blaster you carry, so you did not go.",
     );
     assert_eq!(inventory(&h), BOTH);
     // Already in such a realm, nothing it cannot judge is shown or moved: a look at its name
@@ -346,6 +347,45 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
         "You do not carry the lamp: look to see what you carry."
     );
     assert_eq!(before, h.snapshot(), "something was written");
+}
+
+/// D-15: a carried thing no realm can ever judge refuses the crossing in plain words that name
+/// it, and never says "try again", which could not help: one with no atom at all (the ghost),
+/// and one described in words the first realm's reasoning cannot follow (the stick of CR-01).
+#[test]
+fn a_carried_thing_no_realm_can_judge_is_named_and_never_tried_again() {
+    for (thing, fill) in [
+        ("ghost", None),
+        (
+            "stick",
+            Some(
+                "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+                 @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                 <urn:resmud:thing:id:stick> a rm:Item , <urn:example:Stick> ;\n    \
+                 rdfs:label \"stick\" ;\n    \
+                 rm:description \"A stick.\" .\n\
+                 <urn:example:kind> rdfs:subPropertyOf rdfs:subClassOf .\n\
+                 <urn:example:Stick> <urn:example:kind> rm:Weapon .\n",
+            ),
+        ),
+    ] {
+        let h = Host::traveling("glade", &["lamp", thing], |base| {
+            if let Some(atom) = fill {
+                std::fs::write(base.join(format!("realm/forge/thing/{thing}.ttl")), atom).unwrap();
+                let list = base.join("realm/forge/world.txt");
+                let mut world = std::fs::read_to_string(&list).unwrap();
+                world.push_str(&format!("urn:resmud:thing:id:{thing}\n"));
+                std::fs::write(list, world).unwrap();
+            }
+        });
+        west_is_refused(
+            &h,
+            &format!(
+                "You cannot go west: the first realm cannot judge the {thing} you carry, so you \
+                 did not go."
+            ),
+        );
+    }
 }
 
 /// Rewrite the copy of `rel` (relative to the base) by replacing `from` with `to`, which must
