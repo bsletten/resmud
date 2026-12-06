@@ -1,0 +1,13 @@
+# The forge's blaster says what it is in the forge's own words, an energy lance, and what it
+# does: damage and range. It never says it is a weapon or an item. A realm's entailment says
+# so, from the forge's vocabulary (an energy lance is a ranged weapon) and core's (damage is
+# said only of a weapon), so a realm that refuses weapons refuses it whatever it is called.
+@prefix rm:    <https://iriref.org/resmud/core#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix forge: <urn:resmud:realm:id:forge:term:name:> .
+
+<urn:resmud:thing:id:blaster> a forge:EnergyLance ;
+    rdfs:label "blaster" ;
+    rm:description "A blaster of blued steel, warm to the touch, humming faintly." ;
+    rm:damage 4 ;
+    rm:range 30 .

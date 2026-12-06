@@ -1,15 +1,32 @@
 # The graphs a character's inventory reads, one name per line: the character's carries
-# atom, and the atom of each thing it lists (for the thing's label and description). Run over
-# the carries atom alone, so an inventory hangs from that atom and the atoms of the things in
-# it, never from the world.
+# atom, the atom of each thing it lists, each thing's customs in the realm the character is in
+# (`?realm`, bound by `urn:resmud:query` from `urn:resmud:character:id:{c}:realm`), so the
+# inventory shows only what that realm admits (D-07), and each thing's face in that realm, so
+# it is said in that realm's words (D-02). Run over the carries atom alone, so an inventory
+# hangs from that atom, the atoms of the things in it and those things' customs and faces,
+# never from the world.
 PREFIX rm: <https://iriref.org/resmud/core#>
-SELECT ?line ?subject WHERE {
+SELECT ?line ?subject ?realm WHERE {
   { BIND(CONCAT(STR(?subject), ":carries") AS ?line) }
   UNION
   {
     ?subject rm:carries ?thing .
     FILTER(STRSTARTS(STR(?thing), "urn:resmud:thing:id:"))
     BIND(STR(?thing) AS ?line)
+  }
+  UNION
+  {
+    ?subject rm:carries ?thing .
+    FILTER(STRSTARTS(STR(?thing), "urn:resmud:thing:id:"))
+    BIND(CONCAT(STR(?realm), ":customs:thing:id:", STRAFTER(STR(?thing), "urn:resmud:thing:id:"))
+         AS ?line)
+  }
+  UNION
+  {
+    ?subject rm:carries ?thing .
+    FILTER(STRSTARTS(STR(?thing), "urn:resmud:thing:id:"))
+    BIND(CONCAT(STR(?realm), ":face:thing:id:", STRAFTER(STR(?thing), "urn:resmud:thing:id:"))
+         AS ?line)
   }
 }
 ORDER BY ?line

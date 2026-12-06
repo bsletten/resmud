@@ -1,0 +1,3 @@
+urn:resmud:room:id:smithy
+urn:resmud:room:id:smithy:content
+urn:resmud:thing:id:blaster

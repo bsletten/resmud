@@ -177,7 +177,7 @@ fn moving_and_dropping_through_the_door_change_what_everyone_sees() {
         said(door.eval("look")),
         "A small walled garden. Mint grows between the stones.\n\
          You see the lamp. A brass lamp, dull with age.\n\
-         Exits: west.\n\
+         Exits: east, west.\n\
          You carry nothing."
     );
 }
@@ -384,4 +384,64 @@ fn serve_is_a_prompt_and_plain_lines() {
         format!("{PROMPT}You go east, to the garden.\n{PROMPT}\n")
     );
     let _ = Scope::empty();
+}
+
+#[test]
+fn a_raw_sink_at_the_door_cannot_write_another_characters_atoms() {
+    // A player's capability writes the directories of every character's atoms (so a verb can
+    // create one), so a raw line at the door must not go around the verb runner's rule that
+    // only bob's own player may change bob once he exists. Bob is hired into the kitchen by
+    // alice's verb first, so alice sees him and the door forwards his bare name.
+    let w = World::new();
+    std::fs::write(
+        w.root().join("author/alice.ttl"),
+        "@prefix rml: <urn:resmud:term:name:> .\n\
+         <urn:resmud:author:id:alice> rml:key <urn:resmud:author:id:alice:key> ;\n    \
+         rml:grant \"urn:cap:resmud:write:character\" , \"urn:cap:resmud:write:carries\" .\n",
+    )
+    .unwrap();
+    w.publish(
+        "hire",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rms "https://iriref.org/resmud/space#")
+          (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:character:id:bob") a rm:Character)
+  ((iri "urn:resmud:character:id:bob") rdfs:label "Bob")
+  ((iri "urn:resmud:character:id:bob") rm:description "A cook.")
+  ((iri "urn:resmud:room:id:kitchen") rms:contains (iri "urn:resmud:character:id:bob")))"#,
+    );
+    let door = w.door();
+    assert_eq!(said(door.eval("hire")), "You hire.");
+    let bobs = |w: &World| (w.file("character/bob.ttl"), w.file("carries/bob.ttl"));
+    let before = bobs(&w);
+    // Bob's bare name, which alice sees, is forwarded to the realm, where it is a
+    // Source-only view onto his atom.
+    let (sentence, error) = refused(door.eval("sink urn:resmud:character:id:bob gone"));
+    assert!(
+        matches!(error, Some(Error::Unsupported { .. })),
+        "{error:?}"
+    );
+    assert_eq!(
+        sentence,
+        "That cannot be done to it: type help to see what you can do here."
+    );
+    assert_eq!(bobs(&w), before);
+    // Any other part of another character's name is past sight, and a file's name is never
+    // a player's: both are out of reach at the door.
+    for line in [
+        "sink urn:resmud:character:id:bob:carries gone",
+        "sink urn:file:character/bob.ttl gone",
+        "sink urn:file:carries/bob.ttl gone",
+    ] {
+        let (sentence, error) = refused(door.eval(line));
+        assert!(
+            matches!(error, Some(Error::Unresolved(_))),
+            "{line}: {error:?}"
+        );
+        assert_eq!(
+            sentence, "There is nothing by that name in this realm.",
+            "{line}"
+        );
+        assert_eq!(bobs(&w), before, "{line} wrote nothing");
+    }
 }

@@ -4,20 +4,46 @@
 # saying so. The order is the outer ORDER BY's, the one order SPARQL promises:
 # GROUP_CONCAT's is unspecified, and an ordered subquery inside an OPTIONAL did not keep its
 # order through the store.
+#
+# A thing is said only when the customs of the room's own realm (`?realm`, among the graphs
+# `content-graph` lists) admit it: an answer that says `rml:customs` for that realm and no
+# `rml:refusal` (D-07). A thing that realm refuses is not in its rooms, and nothing is written.
+#
+# A thing is said by its face in that realm (`rml:face`, `…:face:thing:id:{thing}`, D-02): its
+# own label and description at home, and the realm's words for what it is elsewhere. Only the
+# face the realm computes counts, and only its words in that face's own graph (D-18): the
+# thing's own atom is among the graphs too, and a face it names, or words of its own about the
+# realm's face, are never said. Whether it can be taken (`rm:Item`) is read from its own atom,
+# never from a face.
 PREFIX rm:   <https://iriref.org/resmud/core#>
 PREFIX rms:  <https://iriref.org/resmud/space#>
+PREFIX rml:  <urn:resmud:term:name:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?line ?subject WHERE {
+SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rms:contains ?item .
-    ?item a rm:Item ; rdfs:label ?label ; rm:description ?description .
+    ?item a rm:Item ; rml:customs ?realm .
+    BIND(IRI(CONCAT(STR(?realm), ":face:thing:id:", STRAFTER(STR(?item), "urn:resmud:thing:id:")))
+         AS ?face)
+    GRAPH ?face {
+      ?item rml:face ?face .
+      ?face rml:in ?realm ; rdfs:label ?label ; rm:description ?description .
+    }
+    FILTER NOT EXISTS { ?item rml:refusal ?refusal }
     BIND(CONCAT("You see the ", ?label, ". ", ?description) AS ?line)
   }
   UNION
   {
     FILTER NOT EXISTS {
       ?subject rms:contains ?any .
-      ?any a rm:Item ; rdfs:label ?anyLabel ; rm:description ?anyDescription .
+      ?any a rm:Item ; rml:customs ?realm .
+      BIND(IRI(CONCAT(STR(?realm), ":face:thing:id:", STRAFTER(STR(?any), "urn:resmud:thing:id:")))
+           AS ?anyFace)
+      GRAPH ?anyFace {
+        ?any rml:face ?anyFace .
+        ?anyFace rml:in ?realm ; rdfs:label ?anyLabel ; rm:description ?anyDescription .
+      }
+      FILTER NOT EXISTS { ?any rml:refusal ?anyRefusal }
     }
     BIND("Nothing here can be taken." AS ?line)
   }

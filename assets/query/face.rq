@@ -1,0 +1,96 @@
+# A thing's face in a realm (`urn:resmud:realm:id:{realm}:face:thing:id:{thing}`): the one
+# label and the one description a player reads for the thing there. Run over exactly three
+# graphs: the thing's closure in that realm (the hub: what the realm's entailment says the
+# thing is, in core terms), that realm's face atom (`urn:resmud:realm:id:{realm}:face`, sealed)
+# and core's vocabulary (which class is below which). Never over another realm's face, and
+# never over a face at all: what a thing looks like in one realm is never what it looked like
+# in the last (travel.md, "Why faces never stack"). Bound: ?subject, the thing's name.
+#
+# - At home the thing is shown as it is: its own label and description, as its closure carries
+#   them. The code that runs this query (`sight::face`) gives it no face atom at home, an
+#   empty graph, so no entry can apply there.
+# - Elsewhere, the realm's entry for the most specific core class the closure gives the thing
+#   (`?entry rml:shows ?class`), with its words (`rdfs:label`, `rm:description`): an entry is
+#   most specific when no other entry for a class in the closure is below its class
+#   (rdfs:subClassOf+ in core), and among the most specific the least class IRI wins, then the
+#   least entry IRI. No entry, the thing as it is (D-02: a realm's default face; a portal's
+#   own correspondence is v2).
+# - An entry is used only with a label AND a description that are text (a plain or
+#   language-tagged string, not empty): one without words would show a thing a player cannot
+#   read. When several words are given, the least of each is said, so a face is one label and
+#   one description, the same every time.
+#
+# A thing with no label or no description of its own is shown nowhere, as before faces.
+# The answer is the face's words about the thing: one rdfs:label and one rm:description. The
+# code that runs it names them as the face's (`<thing> rml:face <face>`, and the face's
+# `rml:in`, the realm), so a composition can join a thing to its face in the realm it asks
+# about. (The realm is not bound here: a bound variable that only the template or an
+# expression names is not carried through a pattern with a subquery in it.)
+PREFIX rm:   <https://iriref.org/resmud/core#>
+PREFIX rml:  <urn:resmud:term:name:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
+CONSTRUCT {
+  ?subject rdfs:label ?label ;
+           rm:description ?description .
+} WHERE {
+  # The thing as it is.
+  {
+    SELECT ?subject (MIN(?l) AS ?ownLabel) (MIN(?d) AS ?ownDescription) WHERE {
+      ?subject rdfs:label ?ol ; rm:description ?od .
+      FILTER(isLiteral(?ol) && isLiteral(?od))
+      BIND(STR(?ol) AS ?l)
+      BIND(STR(?od) AS ?d)
+    }
+    GROUP BY ?subject
+  }
+  # Elsewhere: the winning entry's words, if there is one.
+  OPTIONAL {
+    {
+      SELECT ?subject ?entry ?class (MIN(STR(?el)) AS ?entryLabel)
+             (MIN(STR(?ed)) AS ?entryDescription) WHERE {
+        ?entry rml:shows ?class ; rdfs:label ?el ; rm:description ?ed .
+        ?subject a ?class .
+        FILTER(isLiteral(?el) && (LANG(?el) != "" || DATATYPE(?el) = xsd:string)
+               && STRLEN(STR(?el)) > 0)
+        FILTER(isLiteral(?ed) && (LANG(?ed) != "" || DATATYPE(?ed) = xsd:string)
+               && STRLEN(STR(?ed)) > 0)
+      }
+      GROUP BY ?subject ?entry ?class
+    }
+    # No usable entry for a class in the closure below this one.
+    FILTER NOT EXISTS {
+      ?below rml:shows ?belowClass ; rdfs:label ?bl ; rm:description ?bd .
+      ?subject a ?belowClass .
+      FILTER(isLiteral(?bl) && (LANG(?bl) != "" || DATATYPE(?bl) = xsd:string)
+             && STRLEN(STR(?bl)) > 0)
+      FILTER(isLiteral(?bd) && (LANG(?bd) != "" || DATATYPE(?bd) = xsd:string)
+             && STRLEN(STR(?bd)) > 0)
+      ?belowClass rdfs:subClassOf+ ?class .
+      FILTER(?belowClass != ?class)
+    }
+    # No other most specific usable entry before this one, by class IRI, then entry IRI.
+    FILTER NOT EXISTS {
+      ?rival rml:shows ?rivalClass ; rdfs:label ?rl ; rm:description ?rd .
+      ?subject a ?rivalClass .
+      FILTER(isLiteral(?rl) && (LANG(?rl) != "" || DATATYPE(?rl) = xsd:string)
+             && STRLEN(STR(?rl)) > 0)
+      FILTER(isLiteral(?rd) && (LANG(?rd) != "" || DATATYPE(?rd) = xsd:string)
+             && STRLEN(STR(?rd)) > 0)
+      FILTER(STR(?rivalClass) < STR(?class)
+             || (?rivalClass = ?class && STR(?rival) < STR(?entry)))
+      FILTER NOT EXISTS {
+        ?under rml:shows ?underClass ; rdfs:label ?ul ; rm:description ?ud .
+        ?subject a ?underClass .
+        FILTER(isLiteral(?ul) && (LANG(?ul) != "" || DATATYPE(?ul) = xsd:string)
+               && STRLEN(STR(?ul)) > 0)
+        FILTER(isLiteral(?ud) && (LANG(?ud) != "" || DATATYPE(?ud) = xsd:string)
+               && STRLEN(STR(?ud)) > 0)
+        ?underClass rdfs:subClassOf+ ?rivalClass .
+        FILTER(?underClass != ?rivalClass)
+      }
+    }
+  }
+  BIND(COALESCE(?entryLabel, ?ownLabel) AS ?label)
+  BIND(COALESCE(?entryDescription, ?ownDescription) AS ?description)
+}

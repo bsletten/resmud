@@ -1,0 +1,12 @@
+# The grove's own vocabulary (urn:resmud:realm:id:grove:vocabulary): the classes and
+# properties it adds to core, each a subclass or subproperty of a core term, so the grove's
+# entailment, and every other realm's, reaches core from them. Its own names are under
+# urn:resmud:realm:id:grove:term:name:, which no other realm reads. A wand is how the grove
+# speaks of a ranged weapon. Sealed: no verb may write it.
+@prefix rm:    <https://iriref.org/resmud/core#> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix grove: <urn:resmud:realm:id:grove:term:name:> .
+
+grove:Wand a rdfs:Class ;
+    rdfs:subClassOf rm:RangedWeapon ;
+    rdfs:label "wand" .

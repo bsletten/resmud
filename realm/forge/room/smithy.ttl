@@ -1,0 +1,14 @@
+# The forge's one room. Its north exit leads out of the forge, into the grove's glade, by the
+# portal forge-grove (portal/forge-grove.ttl), which both realms accept.
+@prefix rm:   <https://iriref.org/resmud/core#> .
+@prefix rms:  <https://iriref.org/resmud/space#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:resmud:room:id:smithy> a rms:Room ;
+    rdfs:label "smithy" ;
+    rm:description "A smithy loud with hammers. Sparks drift up into the dark of the roof." ;
+    rms:exit <urn:resmud:room:id:smithy:exit:bearing:north> .
+
+<urn:resmud:room:id:smithy:exit:bearing:north> a rms:Exit ;
+    rms:bearing rms:north ;
+    rms:leadsTo <urn:resmud:room:id:glade> .

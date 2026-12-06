@@ -1,0 +1,2 @@
+urn:resmud:room:id:glade
+urn:resmud:room:id:glade:content

@@ -1,0 +1,16 @@
+# The forge's default face (urn:resmud:realm:id:forge:face): how it shows a thing from elsewhere,
+# in its own terms. Sealed, like every name under urn:resmud:realm:: the legislators' canon,
+# written by the operator, never by play.
+#
+# One entry per core class (rml:shows), each with the realm's own class for it (rml:as) and the
+# words a player reads here (rdfs:label, rm:description). A thing from another realm is shown
+# by the entry for the most specific core class its closure here gives it; with no entry, it is
+# shown as it is. At home a thing is always shown as it is, whatever this file says. A face is
+# only what a player reads: customs judge what a thing is by its closure, never by its face. And
+# a face is computed from the thing's closure and this file alone, never from another realm's
+# face (travel.md, "Why faces never stack").
+#
+# It holds no entries yet, so everything from elsewhere is shown here as it is.
+@prefix rml:  <urn:resmud:term:name:> .
+
+<urn:resmud:realm:id:forge:face> a rml:Face .

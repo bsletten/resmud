@@ -1,0 +1,23 @@
+# A thing's closure in a realm: what the realm's entailment says about the thing, in core
+# terms only. Run over the entailed graph with ?subject bound to the thing's name, it keeps
+# the triples whose subject is the thing and that say one of:
+#
+# - its class, when the class is core's (rm:) or space's (rms:): rm:RangedWeapon, never a
+#   realm's own class such as the forge's EnergyLance, which another realm cannot read;
+# - a core or space property (rm:damage, rm:description, rms:contains), with its value;
+# - its rdfs:label, which a realm's customs name the thing by.
+#
+# So a border only ever reasons to terms core defines (resmud-vocab core.ttl), and nothing
+# about another subject is ever in a thing's closure.
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+CONSTRUCT { ?subject ?p ?o } WHERE {
+  ?subject ?p ?o .
+  FILTER(
+    (?p = rdf:type && isIRI(?o)
+       && (STRSTARTS(STR(?o), "https://iriref.org/resmud/core#")
+           || STRSTARTS(STR(?o), "https://iriref.org/resmud/space#")))
+    || STRSTARTS(STR(?p), "https://iriref.org/resmud/core#")
+    || STRSTARTS(STR(?p), "https://iriref.org/resmud/space#")
+    || ?p = rdfs:label)
+}

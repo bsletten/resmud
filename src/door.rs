@@ -37,7 +37,7 @@
 //! |---|---|
 //! | `urn:resmud:look`, `…:look:name:{name}`, `urn:resmud:affordance`, `urn:resmud:manifold`, the verbs under `urn:resmud:verb:` | issues it |
 //! | anything of the player's own character | issues it |
-//! | a reading of one thing, room or other character (`urn:resmud:thing:id:{t}`, `…:description`, `urn:resmud:view:room:id:{r}`, …) | issues it if the player's `…:sees` lists that name; otherwise refuses it as `look` refuses it |
+//! | a reading of one thing, room or other character (`urn:resmud:thing:id:{t}`, `…:description`, `urn:resmud:view:room:id:{r}`, …) | issues it if the player's `…:sees` lists that name and, for a thing, the realm she is in admits it by its customs; otherwise refuses it as `look` refuses it |
 //! | what a character carries, sees or looks at, for a character that is not the player's | issues nothing: nothing by that name, even for a character the player sees |
 //! | anything else (`urn:resmud:seen`, `urn:resmud:query`, `urn:resmud:world`, `urn:sparql:*`, `urn:kernel:*`, …) | issues nothing: nothing by that name |
 //!
@@ -368,10 +368,45 @@ impl InCorridor {
         {
             return Err(sight::not_seen(key));
         }
+        // A thing the realm she is in refuses, or cannot judge, is not there for her (D-07),
+        // so a raw line sees it no more than `look` does (WR-03 of the phase 4 review: `sees`
+        // lists every carried thing and every thing in her room, with no customs). Any answer
+        // but an admission, an error included, is not seeing it (fail closed).
+        if kind == "thing" && !self.admitted(character, key, capability).await {
+            return Err(sight::not_seen(key));
+        }
         if past_sight {
             return Err(Error::Unresolved(name.clone()));
         }
         Ok(())
+    }
+
+    /// Whether the realm `character` is in (`urn:resmud:character:id:{c}:realm`) admits thing
+    /// `key` by its customs (`urn:resmud:realm:id:{realm}:customs:thing:id:{key}`), read in the
+    /// player's corridor, as [`sight::seen`] judges a look at its name.
+    async fn admitted(&self, character: &str, key: &str, capability: &Capability) -> bool {
+        let read = |name: String| {
+            self.kernel.issue_in(
+                Request::new(Verb::Source, iri(&name)),
+                capability,
+                self.corridor.clone(),
+            )
+        };
+        let Ok(realm) = read(format!("{}:realm", character_iri(character))).await else {
+            return false;
+        };
+        let realm = String::from_utf8_lossy(&realm.bytes).trim().to_string();
+        if !is_key(&realm) {
+            return false;
+        }
+        match read(format!(
+            "urn:resmud:realm:id:{realm}:customs:thing:id:{key}"
+        ))
+        .await
+        {
+            Ok(answer) => sight::admits(&answer.bytes, &realm, key),
+            Err(_) => false,
+        }
     }
 
     /// Keep `answer`'s error if it is the line's first. A contract read (Meta) is the engine
