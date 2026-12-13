@@ -2,7 +2,7 @@
 name = "resmud"
 version = "0.1.0"
 edition = "2021"
-# 1.89: `ikigai-engine` 0.3.0 and `ikigai-resolve` 0.3.0 (the door) state 1.89, the first
+# 1.89: `ikigai-engine` 0.8.0 and `ikigai-resolve` 0.8.0 (the door) state 1.89, the first
 # toolchain that builds their workspace. Before the door it was 1.88, for sha2 0.11 (through
 # oxrdf, under ikigai-core). CI checks this floor with that toolchain.
 rust-version = "1.89"
@@ -12,40 +12,39 @@ repository = "https://github.com/bsletten/resmud"
 publish = false
 
 [dependencies]
-# The kernel: ResMUD's names resolve through it. 0.3.0 is the release every module this game
-# builds on is published against (the scoped content store), and the first with named
-# requests whose fixed arguments are reference templates.
-ikigai-core = "0.3.0"
+# The kernel: ResMUD's names resolve through it. The core 0.5 cascade: 0.5.7 = clean reuse on
+# by default. Every ikigai crate below is its core-0.5 release, so one ikigai-core is linked.
+ikigai-core = "0.5.7"
 # The atoms are files under a realm directory, read through the cacheable mount so a write
 # through the kernel cuts exactly the file's golden thread. 0.4.1 is the first release whose
 # Sink honors `if-match` (an atomic compare-and-replace), which a take or a drop uses on both
-# of its writes; under Cargo's 0.x rules `^0.4.1` is also a ceiling below 0.5.0.
-ikigai-fs = "0.4.1"
+# of its writes; 0.7.0 is its core-0.5 release.
+ikigai-fs = "0.7.0"
 # The verb language: a verb's source is a `(graph …)` s-expression, and its plan is the
 # source transrepted to Turtle by `urn:rdf:from-sexpr`.
-ikigai-sexpr = "0.4.0"
+ikigai-sexpr = "0.6.0"
 # A verb's signature graph, checked by `urn:sign:verify`.
-ikigai-sign = "0.5.0"
+ikigai-sign = "0.7.0"
 # The text templates, filled by `urn:iki:fn:compose`.
-ikigai-fn = "0.10.0"
+ikigai-fn = "0.13.0"
 # Every question the game asks of the world: `urn:sparql:select` and `:construct` over the
-# atoms, with `bindings=` (0.5.0 is the core 0.3 release that carries it).
-ikigai-sparql = "0.5.0"
+# atoms, with `bindings=` (0.7.0 is its core-0.5 release).
+ikigai-sparql = "0.7.0"
 # `urn:rdf:*`, mounted beside the others; the RDF hub every query and plan passes through.
-ikigai-rdf = "0.5.0"
+ikigai-rdf = "0.7.0"
 # The Meta renderer, so every endpoint's description answers as Turtle.
-ikigai-vocab = "0.3.0"
+ikigai-vocab = "0.5.7"
 # Reading a SELECT's results and writing a query's `bindings=`, as JSON.
 serde_json = "1.0.100"
 # The first door (`resmud::door`): the ikigai REPL's grammar over the realm's kernel. A
 # normal dependency, not a feature, because the door ships in the library for any host to
-# call. 0.3.0 is the first release on ikigai-core 0.3, so it is the floor; under Cargo's 0.x
-# rules `^0.3.0` is also a ceiling below 0.4.0.
-ikigai-engine = "0.3.0"
+# call. 0.8.0 is its core-0.5 release; under Cargo's 0.x rules `^0.8.0` is also a ceiling
+# below 0.9.0.
+ikigai-engine = "0.8.0"
 # The `Resolver` trait the engine drives a kernel through, which the door implements to put
 # every request in the player's corridor. The engine's own release line, so the two
 # resolve together.
-ikigai-resolve = "0.3.0"
+ikigai-resolve = "0.8.0"
 # `Resolver` is an `#[async_trait]` trait, so implementing it needs the macro.
 async-trait = "0.1"
 # `block_on` for the resolver's one synchronous issue path (the engine itself drives the
