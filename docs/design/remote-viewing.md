@@ -127,9 +127,10 @@ room". On ikigai-core 0.3 (above) it comes apart into three things, each enforce
 - **Nothing written.** The corridor rebinds a name only `look` reads. `go`, `take`, `drop` and the
   verb runner do not read `…:sees`, so what a device shows gives them nothing to act on.
 
-**A verb must not be able to forge the holding.** Today a plan can place a thing it did not create:
-with the sample author's grant, a verb that says `<kitchen> rms:contains <crystal>` duplicates a
-crystal someone else carries, and `take` gives it to the caller. Holding is only authority if that
+**A verb must not be able to forge the holding.** The runner now refuses, as Conflict and before
+anything is written, a plan that places a thing someone already holds: a verb that says
+`<kitchen> rms:contains <crystal>` while someone carries the crystal does not run (the stored
+`held` query; see smallest-playable.md). Holding is only authority if that
 cannot happen, so the runner gains one check: a plan may not place a thing that a device is held by
 (a device atom exists at that key), and is refused as Denied before anything is written. In a realm
 without devices the check finds nothing.

@@ -174,6 +174,28 @@ pub async fn construct(
         .map_err(|_| Error::Endpoint("a CONSTRUCT answered something other than UTF-8".into()))
 }
 
+/// `read`, tried again while it ends in `Conflict`. `ikigai-fs` ends a read of a cached file in
+/// `Conflict` ("changed while read", naming the file by IRI) when another writer replaced the
+/// file and the kernel has not yet cut that cached read, which it does once that write returns
+/// (bsletten/resmud#19). A query over an atom reads its file, so any of them can end that way.
+/// After [`crate::edge::ATTEMPTS`] tries it is `Conflict(kept())`, a sentence a player reads,
+/// so the file's name never reaches them. Any other answer is returned as it is.
+pub(crate) async fn reread<T, Fut>(
+    mut read: impl FnMut() -> Fut,
+    kept: impl FnOnce() -> String,
+) -> Result<T>
+where
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    for _ in 0..crate::edge::ATTEMPTS {
+        match read().await {
+            Err(Error::Conflict(_)) => continue,
+            done => return done,
+        }
+    }
+    Err(Error::Conflict(kept()))
+}
+
 /// The `?line` values of a SPARQL results JSON document, in order; a solution that leaves
 /// `?line` unbound contributes nothing.
 fn lines(bytes: &[u8]) -> Result<Vec<String>> {
