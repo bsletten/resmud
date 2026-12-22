@@ -43,7 +43,13 @@
 //!    [`crate::edge`]); the runner is the one writer that can name anyone's.
 //! 5. **The shapes**: each rewritten atom (the stored `patch` CONSTRUCT) is checked against
 //!    the realm's shapes in a corridor holding only the candidate and the shapes (the stored
-//!    `validate` query). A violation is `InvalidArgument`, naming the thing and the rule.
+//!    `validate` query: `sh:minCount`, `sh:maxCount`, `sh:not` over a class). A violation
+//!    is `InvalidArgument`, naming the thing and the rule. The shapes also refuse, every
+//!    write, while they use a constraint the check cannot read (the stored `unsupported`
+//!    query names each: "the realm's shapes use pattern, which this check can't read yet"),
+//!    so a shape it cannot read never passes a write. Both are stored queries; the runner
+//!    runs the two in the same confined corridor and joins their lines, which is code only
+//!    because one stored query cannot run another.
 //!    Before that, an atom of where things are is refused as `Conflict` if the plan places a
 //!    thing another holder already holds, or places one thing with two holders (the stored
 //!    `held` query): "the lamp is already somewhere else, so the verb stash does not run",
@@ -144,6 +150,13 @@ impl Atom {
     }
 }
 
+/// The runner's own refusal, said in `message`. Since ikigai-core 0.4.0 `Error::Denied` holds a
+/// `Denial`, which also names the scopes a capability floor found missing; the runner refuses
+/// for its own reasons, so it names none.
+fn denied(message: String) -> Error {
+    Error::Denied(message.into())
+}
+
 /// The atom `subject` names, or the refusal for verb `verb` writing it: `Denied` for a
 /// sealed name, `InvalidArgument` for a name that is not an atom of the realm.
 fn atom_of(verb: &str, subject: &str) -> Result<Atom> {
@@ -157,7 +170,7 @@ fn atom_of(verb: &str, subject: &str) -> Result<Atom> {
         None
     };
     if let Some(what) = sealed {
-        return Err(Error::Denied(format!(
+        return Err(denied(format!(
             "the verb {verb} would change {what}, and no verb may change the realm, its rules \
              or its authors: that is legislation, not play"
         )));
@@ -270,13 +283,13 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     let author = match read_text(inv, &format!("{base}:author")).await {
         Ok(author) if is_key(&author) => author,
         Ok(author) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb} names \"{author}\" as its author, and no author has that name, \
                  so its signature cannot be checked"
             )))
         }
         Err(Error::NotFound(_)) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb} names no author, so its signature cannot be checked: its author \
                  can publish it again with their name"
             )))
@@ -293,13 +306,13 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     let verdict = match inv.issue(request).await {
         Ok(answer) => String::from_utf8_lossy(&answer.bytes).trim().to_string(),
         Err(Error::NotFound(_) | Error::Unresolved(_)) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb} names {author} as its author, and this realm has no author \
                  called {author}, so its signature cannot be checked"
             )))
         }
         Err(_) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb}'s signature cannot be checked against {author}'s key, so it \
                  does not run"
             )))
@@ -308,7 +321,7 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     if verdict == "valid" || verdict.starts_with("valid:") {
         Ok(author)
     } else {
-        Err(Error::Denied(format!(
+        Err(denied(format!(
             "the verb {verb} is not what {author} signed, so it does not run: it was changed \
              after it was signed, or someone else signed it"
         )))
@@ -316,7 +329,9 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
 }
 
 /// Step 5: the realm's shapes against one candidate atom, in a corridor that holds only the
-/// candidate, the shapes and the query module. Each violation is one line.
+/// candidate, the shapes and the query module. Each violation is one line, after one line
+/// for each construct the shapes use that the check cannot read (the stored `unsupported`
+/// query, over the shapes alone).
 async fn violations(
     inv: &Invocation<'_>,
     shapes: Vec<u8>,
@@ -340,6 +355,7 @@ async fn violations(
                 Ok(Representation::new(turtle(), shapes.clone()))
             }),
         );
+    let unsupported = read_text(inv, "urn:resmud:query:id:unsupported").await?;
     let query = read_text(inv, "urn:resmud:query:id:validate").await?;
     let confined = inv.confine(
         iri(&format!("urn:resmud:corridor:candidate:{corridor_id}")),
@@ -348,13 +364,25 @@ async fn violations(
             Arc::new(ikigai_sparql::space()),
         ])),
     );
-    select(
+    // A shape the check cannot read refuses every write, so its lines come first. Two
+    // stored queries, joined here, because one stored query cannot run another.
+    let mut lines = select(
         &confined,
-        ArgRef::Inline(query.into_bytes()),
-        "urn:resmud:candidate:data urn:resmud:candidate:shape",
+        ArgRef::Inline(unsupported.into_bytes()),
+        "urn:resmud:candidate:shape",
         json!({}),
     )
-    .await
+    .await?;
+    lines.extend(
+        select(
+            &confined,
+            ArgRef::Inline(query.into_bytes()),
+            "urn:resmud:candidate:data urn:resmud:candidate:shape",
+            json!({}),
+        )
+        .await?,
+    );
+    Ok(lines)
 }
 
 /// Step 5's guard for `atom`, an atom of where things are that `holder` holds things in by
@@ -463,7 +491,7 @@ async fn condition(
                 .holding_atom()
                 .expect("a character's atom has a carries atom");
             if exists(inv, &carries).await? {
-                Err(Error::Denied(format!(
+                Err(denied(format!(
                     "the verb {verb} would write {key}'s character, \
                      and only {key}'s own player may change it once {key} exists"
                 )))
@@ -472,11 +500,11 @@ async fn condition(
             }
         }
         None if born.iter().any(|b| b == key) => create(),
-        None => Err(Error::Denied(format!(
+        None => Err(denied(format!(
             "the verb {verb} would change what {key} carries, \
              and only {key}'s own player may change it, or the verb that creates {key}"
         ))),
-        Some(_) => Err(Error::Denied(if atom.kind == "character" {
+        Some(_) => Err(denied(if atom.kind == "character" {
             format!(
                 "the verb {verb} would rewrite {key}'s character, \
                  and only {key}'s own player may change it once it exists"
@@ -672,7 +700,7 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
             for atom in &atoms {
                 let token = format!("{CAP_WRITE_PREFIX}{}", atom.kind);
                 if !clamp.allows(&token) {
-                    return Err(Error::Denied(format!(
+                    return Err(denied(format!(
                         "the verb {verb} writes the {}, and it runs under no more than both \
                          {author}'s grant and yours, which together do not cover writing {}",
                         atom.said(),

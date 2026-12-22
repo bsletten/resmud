@@ -322,11 +322,18 @@ fn creating_a_room_needs_a_grant_for_its_contents_too() {
     w.publish("dig", DIG);
     let refused = w.play("sink urn:resmud:verb:id:dig");
     match &refused {
-        Err(Error::Denied(said)) => assert_eq!(
-            said,
-            "the verb dig writes the cellar's contents, and it runs under no more than both \
-             alice's grant and yours, which together do not cover writing what a room contains"
-        ),
+        Err(Error::Denied(said)) => {
+            assert_eq!(
+                said.message(),
+                "the verb dig writes the cellar's contents, and it runs under no more than both \
+                 alice's grant and yours, which together do not cover writing what a room \
+                 contains"
+            );
+            // The runner's own refusal, not the kernel's capability floor: since ikigai-core
+            // 0.4.0 a `Denial` carries the scopes a floor refusal lacked, and this one names
+            // none, so a door logs no `needs=` for it.
+            assert!(said.scopes().is_empty(), "{said:?}");
+        }
         other => panic!("expected a Denied, got {other:?}"),
     }
     assert!(!w.root().join("room/cellar.ttl").exists());

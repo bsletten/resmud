@@ -189,7 +189,16 @@ What the build now holds, and how:
   between the two writes sees it in the room and with the taker. The sentence a player reads after
   a lost race or a failed move is tested; what someone else sees during that moment is not.
 - **The shapes cover only what a verb writes.** A realm's own files, written by its operator, are
-  not checked, and the check reads only `sh:targetClass`, `sh:path` and `sh:minCount`.
+  not checked. The check reads `sh:targetClass`, a predicate `sh:path`, `sh:minCount`,
+  `sh:maxCount`, `sh:not` over a class and `sh:message`, and a shape that uses anything else
+  refuses every write in plain words that name it (`The realm's rules refuse the verb polish: the
+  realm's shapes use pattern, which this check can't read yet.`), rather than letting a write pass
+  unchecked. So does a shape built from what the check reads but where it cannot apply it (`the
+  realm's shapes use what a character carries, which this check can't read yet.`). A shape on a
+  class reaches its subclasses, so a kind of item a realm declares still needs its description,
+  and a thing not typed as a thing at all is refused rather than passed (`the ghost is not said to
+  be an item, so the realm's rules cannot check it`). A forbidden class reads `can't be an
+  artifact`, with the article its first letter takes.
 - Live updates (a room's text changing as its contents change) will need a way to pause them (WCAG
   2.2.2). This build pushes nothing: text changes only when the player asks again.
 
@@ -225,6 +234,8 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-11-21 | A room's exits are listed by bearing, then by name, the same way every time (resmud#60). |
 | 2026-12-03 | A player who loses a race for a thing never keeps it, and is never told the thing is in two places when it is not (bsletten/resmud#19). |
 | 2026-12-03 | A verb that would place a thing someone already holds is refused, naming the thing and never the holder: `The lamp is already somewhere else, so the verb stash does not run.` |
+| 2026-12-03 | The shapes refuse what `sh:maxCount` and `sh:not` forbid, in the shape's own words or a plain default (`the blaster must have no damage`, `the sword can't be a weapon`), and refuse every write while they use a constraint the check cannot read, naming it. |
+| 2026-12-04 | The shapes reach a subclass of their target, refuse a thing that is not typed as one, say `an` before a vowel, and refuse every write while a shape uses what they read in a place they cannot apply it, naming it. |
 | 2026-12-03 | A character's atoms live beside `realm/`, outside every realm, and a verb that would change a character that exists is refused unless it runs for that character's own player: `The verb rename would rewrite bob's character, and only bob's own player may change it once it exists.` |
 | 2026-12-04 | A verb cannot hand a thing to a character whose carries file was never written, unless the same verb creates that character: `The verb gift would change what bob carries, and only bob's own player may change it, or the verb that creates bob.` |
 | 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |

@@ -177,11 +177,33 @@ plays them against the kernel.
   way to become a name. They are cacheable for good.
 - **The stored-query shapes check** (`assets/query/validate.rq`, run by the runner): the realm's
   shapes are enforced by a stored SPARQL query, not a SHACL engine, because `ikigai-shacl` is not on
-  ikigai-core 0.3 yet. The query implements only the SHACL Core fragment the shapes use
-  (`sh:targetClass`, a predicate `sh:path`, `sh:minCount`, `sh:message`), and says so; a shape that
-  uses anything else is not checked. The runner runs it over each candidate atom in a confined
-  corridor that holds only the candidate and the shapes, so the check can read nothing else. When
-  `ikigai-shacl` moves to core 0.3, the runner calls it instead and the query goes.
+  ikigai-core 0.3 yet. The query reads a SHACL Core fragment, and says which: `sh:targetClass`, a
+  predicate `sh:path`, `sh:minCount`, `sh:maxCount` (including `sh:maxCount 0`), `sh:not` over one
+  `sh:class` on a node shape, and an `sh:message` that is a string. One UNION branch per
+  constraint, one plain line per violation: the thing's label or key, then the shape's
+  `sh:message` or a default, "needs at least 1 description", "can carry at most 1 label", "must have no damage" (for `sh:maxCount 0`), "can't
+  be a weapon". A thing is of the class an `sh:not` forbids when it is typed as that class or as a
+  class that reaches it through `rdfs:subClassOf*` in the candidate's graphs (the atom and the
+  shapes), and a shape applies to a thing typed as its `sh:targetClass` the same way, so a
+  subclass the shapes declare is held to the class's rules, the description floor included; the
+  full closure is travel's per-realm entailment, later. A thing, character or room whose own
+  triples do not type it as `rm:Item`, `rm:Character` or `rms:Room` (directly or through a
+  subclass) is refused, since no shape would target it ("the ghost is not said to be an item, so
+  the realm's rules cannot check it"). The check fails closed: a shape that uses anything else
+  refuses every write, naming it ("the realm's shapes use pattern, which this check can't read
+  yet"), from a second stored query, `assets/query/unsupported.rq`. So does a construct made of
+  predicates the check reads but placed where it does not reach them: a count on a property shape
+  with its own target, or on a shape with no path; an `sh:not` on a shape with no target; a
+  path of `rms:contains` or `rm:carries`, which no candidate atom can answer, since a holder's
+  type and what it holds are in different atoms; a count that is not a whole number of zero
+  or more; and an `sh:message` that is not a string, plain or with a language tag, which the check
+  cannot put in a sentence ("the realm's shapes use a message that is not words, which this check
+  can't read yet"). Every violation has a line all the same: one whose message the check cannot
+  say reads "the sword breaks one of the realm's rules", because a violation with no line would
+  be dropped and its write would pass. The runner runs both
+  over each candidate atom in a confined corridor that holds only the candidate and the shapes, so
+  the check can read nothing else, and joins their lines, because one stored query cannot run
+  another. When `ikigai-shacl` moves to core 0.3, the runner calls it instead and the queries go.
 
 - **The door** (`src/door.rs`): a host's face, which no name can be, because nothing in the
   kernel reads a terminal. It is the engine plus two pieces. A word table maps a player's words
@@ -349,10 +371,11 @@ A verb that creates a character can say where it is: the placing triple
   evicted recomputes (about 17 ms, below). A host serving a realm that large sets the bound
   (`Kernel::with_cache_policy`).
 - **A verb that places a thing** reads every atom of where things are in the realm (each room's
-  contents and each character's carries the world lists), through the stored `held` query, before
-  it writes: whether a thing is held anywhere is a question over all of them. The answer is cached
-  by those atoms, so it recomputes only after a move or a verb wrote one. A verb that places
-  nothing reads none of them.
+  contents and each character's carries, listed from the `content/` and `carries/` directories,
+  never from the world's list), through the stored `held` query, before it writes: whether a
+  thing is held anywhere is a question over all of them. The answer is cached by those atoms, so
+  it recomputes only after a move or a verb wrote one. A verb that places nothing reads none of
+  them.
 - **Never joined into a cached resource:** anything uncacheable. There is no LLM in this build.
 
 ## Refusals
@@ -377,13 +400,16 @@ A verb that creates a character can say where it is: the placing triple
 | a verb that would rewrite, move or hand a thing to a character that exists, run by anyone but that character's own player | **Denied**: "The verb rename would rewrite bob's character, and only bob's own player may change it once it exists." (or "…would change what bob carries, …") |
 | a verb that would write a sealed name | **Denied** |
 | a thing created without a text description | **InvalidArgument** from the shapes (the accessibility floor) |
+| a verb whose atom carries more than a shape's `sh:maxCount` allows, or is of a class a shape's `sh:not` forbids | **InvalidArgument**, in the shape's `sh:message` or a plain default: "the blaster must have no damage", "the sword can't be a weapon" |
+| a verb run while the realm's shapes use a constraint the check cannot read | **InvalidArgument**, naming it: "the realm's shapes use pattern, which this check can't read yet" |
 | a verb whose source is not a `(graph …)`, or that writes nothing | **InvalidArgument** |
 | a verb that needs a thing and is given none, or a blank one | **MissingArgument** |
 | `go`, `take` or `drop` given no word, or a blank one | **MissingArgument** |
 | writing an atom by its public name | **Unsupported** |
 | reading or writing the realm's files from outside it | **Unresolved** |
 
-Every row is tested in `tests/refusal.rs`, `tests/play.rs`, `tests/move.rs` or `tests/holding.rs`,
+Every row is tested in `tests/refusal.rs`, `tests/play.rs`, `tests/move.rs`, `tests/holding.rs` or
+`tests/customs.rs`,
 including the verb runner's two quieter paths, a verb name that is not a name and a plan that
 writes nothing (PR 4). A refused request writes nothing. A blank word counts as a word left out because the `ikigai` REPL sends a
 `sink` with nothing after its target as empty content, never as none.

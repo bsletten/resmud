@@ -126,7 +126,8 @@ fn phrase(error: &Error, help: Option<&str>) -> String {
         None => format!("ask {HERE} to see {see}"),
     };
     let own = match error {
-        Error::Denied(m) | Error::Conflict(m) | Error::NotFound(m) => Some(m.as_str()),
+        Error::Denied(m) => Some(m.message()),
+        Error::Conflict(m) | Error::NotFound(m) => Some(m.as_str()),
         Error::InvalidArgument { detail, .. } => Some(detail.as_str()),
         _ => None,
     };
@@ -160,6 +161,7 @@ fn phrase(error: &Error, help: Option<&str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ikigai_core::Denial;
 
     #[test]
     fn a_word_that_merely_contains_urn_is_plain() {
@@ -212,7 +214,7 @@ mod tests {
                 depth: 65,
                 target: iri,
             },
-            Error::Denied(String::new()),
+            Error::Denied(Denial::default()),
         ] {
             for said in [refusal(&error), refusal_with_help(&error, "help")] {
                 assert!(is_plain(&said), "{error:?} -> {said}");
@@ -223,8 +225,30 @@ mod tests {
     }
 
     #[test]
+    fn a_floor_refusal_that_names_its_scopes_reads_as_any_refusal() {
+        // Since ikigai-core 0.4.0 the kernel's capability floor refuses with a `Denial` that
+        // also names the scopes the caller lacked. The player hears the same sentence with or
+        // without them, and never a scope's name.
+        let message = "capability does not grant `urn:cap:resmud:play`";
+        let floor = Error::Denied(Denial::lacking(message, vec!["urn:cap:resmud:play".into()]));
+        assert_eq!(floor.lacking(), ["urn:cap:resmud:play"]);
+        let bare = Error::Denied(message.into());
+        assert_eq!(refusal(&floor), refusal(&bare));
+        assert_eq!(
+            refusal_with_help(&floor, "help"),
+            "You may not do that here: type help to see what you may."
+        );
+        // A plain refusal keeps its own words, whatever scopes it carries.
+        let own = Error::Denied(Denial::lacking(
+            "the door is shut",
+            vec!["urn:cap:resmud:play".into()],
+        ));
+        assert_eq!(refusal(&own), "The door is shut.");
+    }
+
+    #[test]
     fn a_door_word_that_is_not_one_plain_word_is_not_named() {
-        let denied = Error::Denied(String::new());
+        let denied = Error::Denied(Denial::default());
         for word in ["", "type help", "<help>", "`help`", "help\u{1b}[0m"] {
             assert_eq!(
                 refusal_with_help(&denied, word),

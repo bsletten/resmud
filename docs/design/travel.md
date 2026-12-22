@@ -1,7 +1,9 @@
 # Travel: portals between realms
 
-**A proposal, not decided.** Proposed by Matt Stine, on Brian's travel notes as hub summarized
-them in `talk-matt` (2026-11-04). Everything here is open to being wrong.
+**A proposal whose decisions 1-3 Brian decided on 2026-11-05; decisions 4-7 are still open.** See
+[Decided](#decided-2026-11-05) and [Open](#open-decisions-for-brian). Proposed by Matt Stine, on
+Brian's travel notes as hub summarized them in `talk-matt` (2026-11-04). What is still open is open
+to being wrong.
 
 The second build of ResMUD: **three realms, two portals, and one traveler who crosses with what
 she carries.** It proves five things and nothing else:
@@ -45,7 +47,8 @@ to the garden.
   nothing of a blaster or a wand.
 - **garden → grove.** The blaster resolves again, as the wand. No escrow, no write.
 - **A war golem tries the garden.** Its own atom says `rm:damage 6`. `rm:damage` has domain
-  `rm:Weapon`, so the golem *is* a weapon by entailment, whether its author said so or not.
+  `rm:Weapon`, so the golem *is* a weapon by the garden's entailment, whether its author said so
+  or not.
   **Traveler refused.**
 
 ## Resource map
@@ -54,22 +57,27 @@ Names follow `smallest-playable.md`: singular, the type first, partitioned by a 
 
 | set | name | kind | how |
 |---|---|---|---|
-| realm | `urn:resmud:realm:id:{realm}` | **atom** (`realm/{realm}/realm.ttl`), sealed | as today, plus `rml:accepts` naming each portal the realm accepts. Opening a border is legislation, on both sides |
+| realm | `urn:resmud:realm:id:{realm}` | **atom** (`realm/{realm}/realm.ttl`), sealed | as today, plus `rml:accepts` naming each portal the realm accepts, and `rml:entailment` naming the realm's entailment (below). Opening a border is legislation, on both sides |
 | realm shapes | `urn:resmud:realm:id:{realm}:shape` | **atom**, sealed | as today, plus the realm's customs: shapes over **core** classes only (`sh:targetClass rm:Weapon`, `sh:maxCount 0` or a `sh:not`), so a border never needs a realm's dialect |
+| entailment | `urn:resmud:realm:id:{realm}:entailment` | **stored CONSTRUCT**, sealed, named by the realm's atom (`rml:entailment`) | the realm's own reasoning, run in the confined corridor. The first realm's is RDFS's four rules (rdfs2 domain, rdfs3 range, rdfs7 subproperty, rdfs9 subclass), using property paths such as `rdfs:subClassOf*` and `rdfs:subPropertyOf*` for chains. A later realm may point at the OWL 2 RL closure of the `ikigai-reason` crate instead (decision 3). Changing it is legislation, as the shapes are |
 | realm face | `urn:resmud:realm:id:{realm}:face` | **atom** (`realm/{realm}/face.ttl`), sealed | the realm's default presentation, per core class: `rm:RangedWeapon` shows here as `grove:Wand`, with a label and a description template. Brian's "the destination presents your things in its own terms" |
 | portal | `urn:resmud:portal:id:{portal}` | **atom** (`portal/{portal}.ttl`) | `rml:joins` two exits, one in each realm (each an ordinary `rms:Exit` whose `rms:leadsTo` names a room in the other realm), `rml:author`, and its correspondence (below) |
 | correspondence | inside the portal's atom | data | entries `source class → destination class, label, description`, e.g. `forge:EnergyLance → grove:WandOfSearingLight`. Each destination class must already exist in the destination's vocabulary: a portal names the destination's canon, it never adds to it |
 | home realm | `urn:resmud:thing:id:{thing}:realm` | composition | the realm whose directory holds the thing's atom. Answered from `world.txt`, which becomes one list per realm |
-| closure | `urn:resmud:thing:id:{thing}:core` | composition | the stored `core` CONSTRUCT: the thing's atom plus its RDFS closure (rdfs2 domain, rdfs3 range, rdfs9 subclass, rdfs7 subproperty) over core and the thing's home vocabulary, **projected to core terms**. This is the hub |
-| customs | `urn:resmud:realm:id:{realm}:customs:thing:id:{thing}` | composition | the realm's shapes run over the thing's closure alone (the confined corridor the verb runner already uses). Answers admitted or refused, with the shape's message |
+| closure | `urn:resmud:realm:id:{realm}:closure:thing:id:{thing}` | composition | the realm's entailment run over the thing's atom, core and the thing's home vocabulary, **projected to core terms**. This is the hub. In this build all three realms point at RDFS's four rules, so a thing's closure is the same in each, and customs always reads the closure in the realm doing customs, so a realm with weaker reasoning cannot carry a thing past a stronger realm's customs. The realm key in this name is proposed: it is Matt's proposal, following decision 3 (per-realm entailment makes a thing's closure depend on the realm asking), not part of what Brian decided |
+| customs | `urn:resmud:realm:id:{realm}:customs:thing:id:{thing}` | composition | the realm's shapes run over the thing's closure in that realm, alone (the confined corridor the verb runner already uses). Answers admitted or refused, with the shape's message |
 | face | `urn:resmud:realm:id:{realm}:face:thing:id:{thing}` | **transreption** | the thing's closure presented in the realm: the joining portal's correspondence if it names the thing's class, else the realm's default face for its core class, else the thing as it is. Golden-threaded from the thing's atom, the portal and the realm face |
+| character | `urn:resmud:character:id:{character}` | **atom** (`character/{character}.ttl`, beside `realm/`) | the character's own atom, in no realm's directory (decision 1). `go` writes it and nothing else, and a character a verb creates (resmud#61) is written here too |
+| carries | `urn:resmud:character:id:{character}:carries` | **atom**, directory proposed (`carries/{character}.ttl`, beside `realm/`) | what the character holds, one triple per thing (resmud#52), outside every realm with the character (decision 1). The things it names keep their home realm. The directory is Matt's proposal, not part of Brian's decision: decision 1 puts this atom outside every realm, and this row proposes where. It keeps its own kind's directory, `carries/`, not a path under `character/`, because `WRITABLE_KINDS` (`src/lib.rs`) names each writable kind after the directory its files live in |
 | inventory | `urn:resmud:character:id:{character}:inventory` | composition | changes: what the character carries, each through **its own realm's** customs and then its face. A refused thing does not appear. Nothing is written |
 | room text | `urn:resmud:view:room:id:{room}` | composition | changes the same way: every thing in the room is shown by its face in the room's realm |
 | go | `urn:resmud:verb:name:go` | **Sink edge** (code) | gains the border: when an exit's `rms:leadsTo` is a room in another realm, it checks the joining portal is accepted by both realms, runs the traveler's own customs, and then writes **one** atom, the character's, as today. Its answer names what stayed behind |
 
 Seven names change or are new rules over names (closure, customs, face, home realm, inventory,
-room text, and the per-realm world list). Two are new data (realm face, portal). One edge changes
-(`go`). No new edge.
+room text, and the per-realm world list); the closure's name now carries the realm. Three are new
+data (entailment, realm face, portal). Two atoms, the character's and what it carries, move out of
+every realm with their names unchanged: neither name names a realm today, so only the files move.
+One edge changes (`go`). No new edge.
 
 ### Rename, never reclassify
 
@@ -88,6 +96,19 @@ Customs does not depend on this rule to be safe: it always reads the hub (the th
 never the face. The rule exists so a portal cannot *lie*: no player ever reads a face that
 misstates what a thing does.
 
+### Customs judge what you carry, never who you are
+
+A realm's customs read the closure of each thing a traveler carries, and of the traveler as a
+thing: the war golem is refused for what it is, because `rm:damage 6` makes it a weapon by
+entailment. They never read who the traveler is: not their standing, history, author or name. A
+question about who is asking is a question of capability, answered **Denied** by the capability
+floor, naming the missing grant (decision 2). The Collective's rule that AI never adjudicates
+belonging is this rule's source.
+
+One known gap: today the shapes check (`assets/query/validate.rq`) reads only `sh:targetClass`,
+`sh:path`, `sh:minCount` and `sh:message`, so a customs shape using `sh:maxCount 0` or `sh:not`
+passes unchecked, and the check must refuse those before a border relies on it.
+
 ### Why faces never stack
 
 A face is a function of `(thing's closure, realm, joining portal)`. It never takes another face as
@@ -105,7 +126,7 @@ of realms it joins.
 | act | who | why |
 |---|---|---|
 | a realm accepting a portal (`rml:accepts`) | the realm's legislators (today, the operator) | opening a border changes what may exist in a realm |
-| a realm's customs and default face | the realm's legislators | canon |
+| a realm's customs, entailment and default face | the realm's legislators | canon |
 | a portal's atom, including its correspondence | its author, holding `urn:cap:resmud:write:portal` | play: an author may write a portal nobody accepts yet, and it does nothing until both realms accept it |
 | a thing's atom | as today | crossing never writes it |
 
@@ -120,14 +141,15 @@ always there, and a portal can only be more specific within the destination's ow
 - **`go`** gains the border, and the border is the only new code. It decides, and can refuse, so
   it is an edge, as today. Everything it reads is a name: the portal, both realms' acceptance,
   the traveler's customs. It still writes one atom.
-- **Nothing else is code.** Closure is a stored CONSTRUCT (RDFS's four rules are one property path
-  each), customs is the confined shapes run the verb runner already does, and the face is a
+- **Nothing else is code.** Closure runs the realm's entailment, a stored CONSTRUCT (in the first
+  realm, RDFS's four rules, one property path each), customs is the confined shapes run the verb runner already does, and the face is a
   transreption over stored data.
 
 ## Economics
 
 - **Cacheable:** closure, customs, and face, each keyed by the atoms it read. A thing's closure
-  recomputes only when its own atom or its vocabulary changes. Its face in a realm recomputes when
+  recomputes only when its own atom or its vocabulary changes, or when its realm's entailment
+  changes. Its face in a realm recomputes when
   the thing, the portal or the realm face changes.
 - **What a crossing recomputes:** the traveler's place, and so their look and inventory, which now
   resolve in another realm. **Nothing about the things they carry recomputes**: their closures,
@@ -144,13 +166,18 @@ always there, and a portal can only be more specific within the destination's ow
 | case | error |
 |---|---|
 | `go` through an exit whose portal either realm does not accept | **Conflict**: the state says no |
-| a traveler whose own closure the destination's customs refuse | **Conflict**, with the shape's message: "you cannot go west: the garden admits no weapons, and you are one" |
+| a traveler whose own closure the destination's customs refuse (decision 2) | **Conflict**, with the shape's message: "you cannot go west: the garden admits no weapons, and you are one" |
+| `go` across a border without `urn:cap:resmud:play` | **Denied**, by the declared capability floor, before customs run: "You may not go west: crossing into the garden takes the grant to play, which this session does not hold." |
 | a carried thing the destination refuses | **not a refusal.** `go` succeeds, and says "the blaster stays behind in the grove" |
 | a portal written with a correspondence that reclassifies | **InvalidArgument**, naming the entry |
 | a correspondence naming a class the destination does not define | **InvalidArgument** |
 | a portal written without `urn:cap:resmud:write:portal` | **Denied** |
-| writing `rml:accepts`, a realm's customs or its default face from play | **Denied**: sealed names, as today |
+| writing `rml:accepts`, a realm's customs, its entailment or its default face from play | **Denied**: sealed names, as today |
 | an attack-class action in a realm whose action list omits it | not a refusal: there is no such action in the affordance list, so there is nothing to refuse. The selection funnel already does this |
+
+Today a refusal by the capability floor reaches a player as "You may not do that here", which names
+no grant (ACCESSIBILITY.md, Known limitations), so the border's Denied must name the grant itself,
+and a test can pin that sentence.
 
 ## Done means
 
@@ -168,21 +195,42 @@ One test walks it through on the text face:
 7. A thing with no portal between its home and the realm it is shown in gets that realm's default
    face, computed from the hub, never from another face.
 
+## Decided (2026-11-05)
+
+Decided by Brian on 2026-11-05; not built yet.
+
+1. **Where a traveler's atom lives.** A character's atom lives outside every realm, in
+   `character/` beside `realm/`. The atom of what it carries lives outside every realm too, because
+   exit needs both. Things keep their home realm. Until this is built, both are inside the first realm, at
+   `realm/first/character/alice.ttl` and `realm/first/carries/alice.ttl` (the second since
+   resmud#52). Where the carries atom's directory goes is Matt's proposal, in the resource map's
+   `carries` row, not part of this decision. The reason is the exit rule: a traveler is the one
+   thing whose home is the crossing, and exit ("fork the realm and leave with your layer and
+   characters") is always available. If a character belonged to a realm, leaving would need the
+   realm to let it go; if it belongs to none, exit is only a change of place, and no realm can hold
+   a character hostage.
+
+   A consequence to build, not a new decision: atoms outside every realm need a write scope outside
+   the realm. Today a player's file-system write grant is scoped under the realm's directory
+   (`Realm::fs_scope`, granted in `player()`), so building decision 1 must also give the player a
+   write scope on the character's atoms beside `realm/`.
+2. **Traveler refused: Conflict or Denied.** A traveler refused for what they are or carry is
+   **Conflict**: the destination's shapes say no, not the caller's capability. A refusal because of
+   who is asking, a missing credential or standing, is **Denied**, naming the missing grant and
+   never the traveler. See the two rows in [Refusals](#refusals). Denied would read as "you lack a
+   grant", which is wrong for a golem that simply is a weapon.
+3. **The reasoner.** Entailment is a named per-realm resource each realm points at
+   (`urn:resmud:realm:id:{realm}:entailment`), not one global reasoner. The first realm ships
+   RDFS's four rules as a stored CONSTRUCT, with property paths such as `rdfs:subClassOf*` for
+   chains, run in the confined corridor. `ikigai-reason` (OWL 2 RL; `urn:reason:closure` and
+   `urn:reason:inferred`, as Brian named it) is an alternative a later realm can choose. The thin
+   OWL slice from the notes stays its own thread: which OWL constructs, and whether that becomes a
+   crate, is not decided here.
+
 ## Open: decisions for Brian
 
-1. **Where a traveler's atom lives.** Today Alice's atom is in `realm/first/character/`. A
-   traveler belongs to the realm they are in, the realm they came from, or none. My lean: a
-   character's atom lives outside every realm (`character/` beside `realm/`), because a traveler is
-   the one thing whose home is the crossing. Its things keep their home realm. Your notes point
-   the same way: exit ("fork the realm and leave with your layer and characters") is always
-   available. If a character belonged to a realm, leaving would need the realm to let it go; if it
-   belongs to none, exit is only a change of place, and no realm can hold a character hostage.
-2. **Traveler refused: Conflict or Denied.** Proposed Conflict, since the state (shapes) says no,
-   not the caller's capability. Denied would read as "you lack a grant", which is wrong for a golem
-   that simply is a weapon.
-3. **The reasoner.** Proposed: a stored CONSTRUCT with RDFS's four rules, run in the confined
-   corridor. The thin OWL slice from your notes is out of scope here; which OWL constructs, and
-   whether that becomes a crate, is its own thread.
+Decisions 1-3 are decided above; these four wait for play.
+
 4. **More than one portal between two realms.** Two portals joining the same pair, with different
    correspondences, would give a thing two faces. Proposed for this build: a realm accepts at most
    one portal per neighbor. Later, the face could follow the portal you came through, which makes
