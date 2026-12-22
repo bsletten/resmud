@@ -149,6 +149,13 @@ impl Atom {
     }
 }
 
+/// The runner's own refusal, said in `message`. Since ikigai-core 0.4.0 `Error::Denied` holds a
+/// `Denial`, which also names the scopes a capability floor found missing; the runner refuses
+/// for its own reasons, so it names none.
+fn denied(message: String) -> Error {
+    Error::Denied(message.into())
+}
+
 /// The atom `subject` names, or the refusal for verb `verb` writing it: `Denied` for a
 /// sealed name, `InvalidArgument` for a name that is not an atom of the realm.
 fn atom_of(verb: &str, subject: &str) -> Result<Atom> {
@@ -162,7 +169,7 @@ fn atom_of(verb: &str, subject: &str) -> Result<Atom> {
         None
     };
     if let Some(what) = sealed {
-        return Err(Error::Denied(format!(
+        return Err(denied(format!(
             "the verb {verb} would change {what}, and no verb may change the realm, its rules \
              or its authors: that is legislation, not play"
         )));
@@ -275,13 +282,13 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     let author = match read_text(inv, &format!("{base}:author")).await {
         Ok(author) if is_key(&author) => author,
         Ok(author) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb} names \"{author}\" as its author, and no author has that name, \
                  so its signature cannot be checked"
             )))
         }
         Err(Error::NotFound(_)) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb} names no author, so its signature cannot be checked: its author \
                  can publish it again with their name"
             )))
@@ -298,13 +305,13 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     let verdict = match inv.issue(request).await {
         Ok(answer) => String::from_utf8_lossy(&answer.bytes).trim().to_string(),
         Err(Error::NotFound(_) | Error::Unresolved(_)) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb} names {author} as its author, and this realm has no author \
                  called {author}, so its signature cannot be checked"
             )))
         }
         Err(_) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb}'s signature cannot be checked against {author}'s key, so it \
                  does not run"
             )))
@@ -313,7 +320,7 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     if verdict == "valid" || verdict.starts_with("valid:") {
         Ok(author)
     } else {
-        Err(Error::Denied(format!(
+        Err(denied(format!(
             "the verb {verb} is not what {author} signed, so it does not run: it was changed \
              after it was signed, or someone else signed it"
         )))
@@ -426,7 +433,7 @@ async fn condition(
                 .holding_atom()
                 .expect("a character's atom has a carries atom");
             if exists(inv, &carries).await? {
-                Err(Error::Denied(format!(
+                Err(denied(format!(
                     "the verb {verb} would write {key}'s character, \
                      and only {key}'s own player may change it once {key} exists"
                 )))
@@ -435,11 +442,11 @@ async fn condition(
             }
         }
         None if born.iter().any(|b| b == key) => create(),
-        None => Err(Error::Denied(format!(
+        None => Err(denied(format!(
             "the verb {verb} would change what {key} carries, \
              and only {key}'s own player may change it, or the verb that creates {key}"
         ))),
-        Some(_) => Err(Error::Denied(if atom.kind == "character" {
+        Some(_) => Err(denied(if atom.kind == "character" {
             format!(
                 "the verb {verb} would rewrite {key}'s character, \
                  and only {key}'s own player may change it once it exists"
@@ -687,7 +694,7 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
             for atom in &atoms {
                 let token = format!("{CAP_WRITE_PREFIX}{}", atom.kind);
                 if !clamp.allows(&token) {
-                    return Err(Error::Denied(format!(
+                    return Err(denied(format!(
                         "the verb {verb} writes the {}, and it runs under no more than both \
                          {author}'s grant and yours, which together do not cover writing {}",
                         atom.said(),
