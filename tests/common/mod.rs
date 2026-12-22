@@ -84,6 +84,15 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// The sample realm, copied from the repository's `realm/first` into `root`: the one copy
+/// every sample world starts from, so a change to the sample's layout changes them all.
+fn sample(root: &Path) {
+    copy_dir(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("realm/first"),
+        root,
+    )
+}
+
 /// A second TEST key, for a signer who is not alice.
 pub const MALLORY_SEED: [u8; 32] = [7; 32];
 
@@ -125,11 +134,21 @@ impl World {
     /// The `first` realm, copied from the repository's `realm/first` into a fresh scratch
     /// directory, with the test author's public key registered.
     pub fn new() -> World {
+        World::prepared(sample)
+    }
+
+    /// The `first` realm, as [`World::new`] copies it, with `turtle` appended to its
+    /// `shape.ttl`: the realm's customs, and a test's own. The shapes are written before the
+    /// first request, because the realm reads its files through the kernel's cache, so a
+    /// change written behind its back is not seen.
+    pub fn with_shapes(turtle: &str) -> World {
         World::prepared(|root| {
-            copy_dir(
-                &Path::new(env!("CARGO_MANIFEST_DIR")).join("realm/first"),
-                root,
-            )
+            sample(root);
+            let path = root.join("shape.ttl");
+            let mut shapes = std::fs::read_to_string(&path).unwrap();
+            shapes.push('\n');
+            shapes.push_str(turtle);
+            std::fs::write(path, shapes).unwrap();
         })
     }
 
