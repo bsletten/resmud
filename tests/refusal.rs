@@ -844,3 +844,46 @@ fn a_verb_that_creates_a_character_can_hand_it_a_thing() {
         "You carry the pebble. A smooth gray pebble."
     );
 }
+
+/// A verb that makes a gem, saying `more` of it, and puts it in the kitchen.
+fn gem(more: &str) -> String {
+    format!(
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#")
+          (rms "https://iriref.org/resmud/space#")
+          (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:thing:id:gem") a rm:Item)
+  ((iri "urn:resmud:thing:id:gem") rdfs:label "gem")
+  ((iri "urn:resmud:thing:id:gem") rm:description "A gem.")
+  {more}
+  ((iri "urn:resmud:room:id:kitchen") rms:contains (iri "urn:resmud:thing:id:gem")))"#
+    )
+}
+
+/// A thing described in a word its realm does not explain is one no customs can judge, so a verb
+/// that would make one is refused before anything is written; without the word, it runs.
+#[test]
+fn a_verb_that_describes_a_thing_in_a_word_its_realm_does_not_explain_is_refused() {
+    for word in [
+        r#"((iri "urn:resmud:thing:id:gem") (iri "urn:example:shine") "bright")"#,
+        r#"((iri "urn:resmud:thing:id:gem") a (iri "urn:example:Jewel"))"#,
+    ] {
+        let w = World::new();
+        w.publish("shine", &gem(word));
+        let (world, kitchen) = (w.file("world.txt"), w.file("content/kitchen.ttl"));
+        let answer = w.play("sink urn:resmud:verb:id:shine");
+        assert!(is(&answer, invalid), "{answer:?}");
+        assert_eq!(
+            said(&answer),
+            "The verb shine does not run, because the realm could not judge the gem it would \
+             leave: it is described in words the gem's own realm does not explain."
+        );
+        assert!(!w.path("thing/gem.ttl").exists());
+        assert_eq!(w.file("world.txt"), world);
+        assert_eq!(w.file("content/kitchen.ttl"), kitchen);
+    }
+    let w = World::new();
+    w.publish("shine", &gem(""));
+    w.play("sink urn:resmud:verb:id:shine").unwrap();
+    assert!(w.path("thing/gem.ttl").exists());
+}

@@ -174,6 +174,12 @@ What the build now holds, and how:
   same words (`The realm's rules refuse the verb forge: the sword is a weapon, and the first realm
   admits none.`; `a_verb_cannot_make_a_declared_weapon_in_the_first_realm`). What this does not
   cover is said under Known limitations.
+- **A verb cannot make a thing its realm could not judge.** A verb that would leave a thing
+  described in a word nothing in its realm explains is refused before anything is written, in a
+  sentence that names the thing and not the word (`The verb shine does not run, because the realm
+  could not judge the gem it would leave: it is described in words the gem's own realm does not
+  explain.`; `tests/refusal.rs`,
+  `a_verb_that_describes_a_thing_in_a_word_its_realm_does_not_explain_is_refused`).
 - **In a world of more than one realm, a verb a player wrote is refused in one sentence.** Running
   it, publishing it and reading its source are each refused before anything is read or written:
   `Verbs a player wrote do not run in a world of more than one realm yet, so the verb polish does
@@ -285,5 +291,6 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |
 | 2026-12-04 | The promise that a move never loses a thing now says exactly what holds: a move that stops halfway leaves the thing in two places, never none. A take and a drop of a thing already in two places, sent at once, can still lose it, said above (bsletten/resmud#24). |
 | 2026-12-04 | Realms side by side: each realm's customs say what it refuses of a thing in plain lines, judged by the thing's closure (its entailment), never who carries it; the first realm admits no weapon, by entailment at customs and by declaration in its own verbs; in a world of several realms a verb a player wrote is refused in one sentence (`Verbs a player wrote do not run in a world of more than one realm yet, so the verb polish does not run.`). |
+| 2026-12-22 | A verb that would leave a thing its realm could not judge is refused before anything is written: `The verb shine does not run, because the realm could not judge the gem it would leave: it is described in words the gem's own realm does not explain.` |
 | 2026-12-22 | A realm's customs no longer admit a thing described in a word its own realm does not explain: they say they cannot judge it (`The first realm cannot judge the relic: it is described in words the relic's own realm does not explain.`). |
 | 2026-12-22 | A room's text lists every thing `take` can pick up there, whatever its file says it is: a dropped blaster, which calls itself only an energy lance, was missing from the room (`Nothing here can be taken.`) while `take blaster` still worked (`tests/holding.rs`, `a_dropped_thing_is_in_the_rooms_text_whatever_its_atom_calls_it`). |
