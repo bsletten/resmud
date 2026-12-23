@@ -160,8 +160,15 @@ What the build now holds, and how:
   as a property of its own made a kind of subclass, which could hide that it is a weapon
   (`The first realm cannot judge the stick: it is described in words its way to reason cannot
   follow.`; `customs_closed_for_schema_the_four_rules_cannot_follow`); a thing that says what it
-  is through its own word for "is a" is followed, and refused as a weapon when it is one
-  (`entailment_rdfs9_follows_a_type_said_through_a_subproperty_of_rdf_type`).
+  is through its realm's own word for "is a" is followed, and refused as a weapon when it is one
+  (`entailment_rdfs9_follows_a_type_said_through_a_subproperty_of_rdf_type`). It also includes a
+  thing described in a word that neither the core vocabularies nor its own realm's vocabulary
+  explains, such as a grove thing that uses the forge's word for damage, which used to be dropped
+  unread and the thing admitted (`The first realm cannot judge the relic: it is described in words
+  the relic's own realm does not explain.`;
+  `customs_closed_for_a_word_the_things_own_realm_does_not_explain`,
+  `customs_closed_for_a_realms_word_that_leads_to_one_nothing_explains`). The sentence does not
+  name the word.
 - **The first realm's own verbs cannot make a declared weapon.** Its customs are among its
   shapes, so the verb runner refuses a verb that makes a thing that says it is a weapon, in the
   same words (`The realm's rules refuse the verb forge: the sword is a weapon, and the first realm
@@ -278,3 +285,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |
 | 2026-12-04 | The promise that a move never loses a thing now says exactly what holds: a move that stops halfway leaves the thing in two places, never none. A take and a drop of a thing already in two places, sent at once, can still lose it, said above (bsletten/resmud#24). |
 | 2026-12-04 | Realms side by side: each realm's customs say what it refuses of a thing in plain lines, judged by the thing's closure (its entailment), never who carries it; the first realm admits no weapon, by entailment at customs and by declaration in its own verbs; in a world of several realms a verb a player wrote is refused in one sentence (`Verbs a player wrote do not run in a world of more than one realm yet, so the verb polish does not run.`). |
+| 2026-12-22 | A realm's customs no longer admit a thing described in a word its own realm does not explain: they say they cannot judge it (`The first realm cannot judge the relic: it is described in words the relic's own realm does not explain.`). |
