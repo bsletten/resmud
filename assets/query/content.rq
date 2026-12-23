@@ -8,6 +8,11 @@
 # A thing is said only when the customs of the room's own realm (`?realm`, among the graphs
 # `content-graph` lists) admit it: an answer that says `rml:customs` for that realm and no
 # `rml:refusal` (D-07). A thing that realm refuses is not in its rooms, and nothing is written.
+#
+# What can be taken is what `take` picks up: any thing the room contains, by its name
+# (urn:resmud:thing:id:), whatever class its atom says it is. A thing may say what it is only in
+# its own realm's words (the forge's blaster is an energy lance, and never says rm:Item), so a
+# class asked for here would hide a thing that is there to take.
 PREFIX rm:   <https://iriref.org/resmud/core#>
 PREFIX rms:  <https://iriref.org/resmud/space#>
 PREFIX rml:  <urn:resmud:term:name:>
@@ -15,7 +20,8 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rms:contains ?item .
-    ?item a rm:Item ; rdfs:label ?label ; rm:description ?description ; rml:customs ?realm .
+    FILTER(STRSTARTS(STR(?item), "urn:resmud:thing:id:"))
+    ?item rdfs:label ?label ; rm:description ?description ; rml:customs ?realm .
     FILTER NOT EXISTS { ?item rml:refusal ?refusal }
     BIND(CONCAT("You see the ", ?label, ". ", ?description) AS ?line)
   }
@@ -23,7 +29,8 @@ SELECT ?line ?subject ?realm WHERE {
   {
     FILTER NOT EXISTS {
       ?subject rms:contains ?any .
-      ?any a rm:Item ; rdfs:label ?anyLabel ; rm:description ?anyDescription ;
+      FILTER(STRSTARTS(STR(?any), "urn:resmud:thing:id:"))
+      ?any rdfs:label ?anyLabel ; rm:description ?anyDescription ;
            rml:customs ?realm .
       FILTER NOT EXISTS { ?any rml:refusal ?anyRefusal }
     }

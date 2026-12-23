@@ -669,6 +669,10 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         .bind(
             template("urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"),
             customs::customs(keys.clone()),
+        )
+        .bind(
+            template("urn:resmud:realm:id:{realm}:listing:thing:id:{thing}"),
+            customs::listing(keys.clone()),
         );
     // A character's atoms belong to no realm (travel decision 1): they live beside `realm/`,
     // in `character/` and `carries/`, so leaving a realm is only a change of place. They keep

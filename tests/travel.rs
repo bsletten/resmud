@@ -192,21 +192,30 @@ fn a_traveler_walks_from_the_forge_to_the_garden_and_back_keeping_what_she_carri
     );
 }
 
-/// The rod of CR-01 (phase 4 review): a forge thing that makes itself a subproperty of rdf:type
-/// and says it is a ranged weapon by that property alone, in the forge's directory and world
-/// list.
+/// The rod of CR-01 (phase 4 review): a forge thing that says it is a ranged weapon only by a
+/// word the forge makes a subproperty of rdf:type ([`FORGE_KIND`]), in the forge's directory and
+/// world list.
 const ROD: &str = "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
-                              @prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
                               @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+                              @prefix forge: <urn:resmud:realm:id:forge:term:name:> .\n\
                               <urn:resmud:thing:id:rod> a rm:Item ;\n    \
                               rdfs:label \"rod\" ;\n    \
                               rm:description \"A rod of dark iron.\" ;\n    \
-                              rdfs:subPropertyOf rdf:type ;\n    \
-                              <urn:resmud:thing:id:rod> rm:RangedWeapon .\n";
+                              forge:kind rm:RangedWeapon .\n";
+
+/// The forge's word for "is a", in its own vocabulary: only a vocabulary explains a word, so a
+/// rod that explained it in its own atom could not be judged at all.
+const FORGE_KIND: &str = "\n<urn:resmud:realm:id:forge:term:name:kind>\n    \
+     <http://www.w3.org/2000/01/rdf-schema#subPropertyOf>\n    \
+     <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> .\n";
 
 /// Put the rod in the forge: its file and its line in the forge's world list.
 fn forge_rod(base: &std::path::Path) {
     std::fs::write(base.join("realm/forge/thing/rod.ttl"), ROD).unwrap();
+    let words = base.join("realm/forge/vocabulary.ttl");
+    let mut vocabulary = std::fs::read_to_string(&words).unwrap();
+    vocabulary.push_str(FORGE_KIND);
+    std::fs::write(words, vocabulary).unwrap();
     let list = base.join("realm/forge/world.txt");
     let mut world = std::fs::read_to_string(&list).unwrap();
     world.push_str("urn:resmud:thing:id:rod\n");
@@ -214,7 +223,7 @@ fn forge_rod(base: &std::path::Path) {
 }
 
 /// CR-01 (phase 4 review), at the border: the rod is a weapon by its closure, though it says so
-/// only through its own word for rdf:type, so it stays behind at the garden like the blaster,
+/// only through its realm's word for rdf:type, so it stays behind at the garden like the blaster,
 /// and in the garden it is not there.
 #[test]
 fn a_weapon_typed_through_a_subproperty_of_rdf_type_stays_behind_at_the_garden() {
@@ -397,6 +406,78 @@ fn a_crossing_whose_customs_cannot_be_judged_is_refused() {
         "You do not carry the lamp: look to see what you carry."
     );
     assert_eq!(before, h.snapshot(), "something was written");
+}
+
+/// A thing whose own description stops its realm from judging it is not there, and hides nothing
+/// else: the look and the inventory leave it out and say the rest, and a take, a drop and a look
+/// at its name refuse it. The relic says a word nothing explains, and the stick is typed through
+/// schema the reasoning cannot follow. (The realm's own rules being
+/// unreadable is another matter: `a_crossing_whose_customs_cannot_be_judged_is_refused`.)
+#[test]
+fn a_thing_the_realm_cannot_judge_is_left_out_and_the_rest_is_shown() {
+    const HEAD: &str = "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+                        @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n";
+    let relic = "<urn:resmud:thing:id:relic> a rm:Item ; <urn:example:shine> 9 ;\n    \
+                 rdfs:label \"relic\" ; rm:description \"A relic.\" .\n";
+    let stick = "<urn:resmud:thing:id:stick> a rm:Item , <urn:example:Stick> ;\n    \
+                 rdfs:label \"stick\" ; rm:description \"A stick.\" .\n\
+                 <urn:example:kind> rdfs:subPropertyOf rdfs:subClassOf .\n\
+                 <urn:example:Stick> <urn:example:kind> rm:Weapon .\n";
+    for (thing, atom) in [("relic", relic), ("stick", stick)] {
+        let fill = |base: &std::path::Path| {
+            let dir = base.join("realm/grove/thing");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join(format!("{thing}.ttl")), format!("{HEAD}{atom}")).unwrap();
+            let list = base.join("realm/grove/world.txt");
+            let mut world = std::fs::read_to_string(&list).unwrap();
+            world.push_str(&format!("urn:resmud:thing:id:{thing}\n"));
+            std::fs::write(list, world).unwrap();
+        };
+        // Carried beside the lamp.
+        let h = Host::traveling("glade", &["lamp", thing], fill);
+        assert_eq!(
+            inventory(&h),
+            "You carry the lamp. A brass lamp, dull with age.",
+            "{thing}"
+        );
+        let look = h.play("source urn:resmud:look").unwrap();
+        assert!(look.contains("You carry the lamp."), "{thing}: {look}");
+        assert!(!look.contains(thing), "{thing}: {look}");
+        assert_eq!(
+            said(&h.play(&format!("source urn:resmud:look:name:{thing}"))),
+            format!("You see no {thing} here.")
+        );
+        assert_eq!(
+            said(&h.play(&format!("sink urn:resmud:verb:name:drop {thing}"))),
+            format!("You do not carry the {thing}: look to see what you carry.")
+        );
+
+        // Lying in her room, beside the lamp she drops there.
+        let h = Host::traveling("glade", &["lamp"], |base| {
+            fill(base);
+            let dir = base.join("realm/grove/content");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("glade.ttl"),
+                format!(
+                    "<urn:resmud:room:id:glade> <https://iriref.org/resmud/space#contains> \
+                     <urn:resmud:thing:id:{thing}> .\n"
+                ),
+            )
+            .unwrap();
+        });
+        let look = h.play("source urn:resmud:look").unwrap();
+        assert!(
+            look.contains("Nothing here can be taken."),
+            "{thing}: {look}"
+        );
+        h.play("sink urn:resmud:verb:name:drop lamp").unwrap();
+        let look = h.play("source urn:resmud:look").unwrap();
+        assert!(look.contains("You see the lamp."), "{thing}: {look}");
+        assert!(!look.contains(thing), "{thing}: {look}");
+        let taken = h.play(&format!("sink urn:resmud:verb:name:take {thing}"));
+        assert!(said(&taken).contains("is not here"), "{thing}: {taken:?}");
+    }
 }
 
 /// D-15: a carried thing no realm can ever judge refuses the crossing in plain words that name

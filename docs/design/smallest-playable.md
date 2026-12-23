@@ -406,6 +406,7 @@ A verb that creates a character can say where it is: the placing triple
 | a verb that would write a sealed name | **Denied** |
 | a thing created without a text description | **InvalidArgument** from the shapes (the accessibility floor) |
 | a verb whose atom carries more than a shape's `sh:maxCount` allows, or is of a class a shape's `sh:not` forbids | **InvalidArgument**, in the shape's `sh:message` or a plain default: "the blaster must have no damage", "the sword can't be a weapon" |
+| a verb that would leave a thing its realm cannot judge, such as one described in a word the realm's vocabulary does not explain | **InvalidArgument**, naming the thing: "the verb shine does not run, because the realm could not judge the gem it would leave: it is described in words the gem's own realm does not explain" |
 | a verb run while the realm's shapes use a constraint the check cannot read | **InvalidArgument**, naming it: "the realm's shapes use pattern, which this check can't read yet" |
 | a verb whose source is not a `(graph …)`, or that writes nothing | **InvalidArgument** |
 | a verb that needs a thing and is given none, or a blank one | **MissingArgument** |

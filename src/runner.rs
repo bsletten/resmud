@@ -51,6 +51,10 @@
 //!    so a shape it cannot read never passes a write. Both are stored queries; the runner
 //!    runs the two in the same confined corridor and joins their lines, which is code only
 //!    because one stored query cannot run another.
+//!    A thing is refused too, as `InvalidArgument`, when the realm could not judge it as the
+//!    verb would leave it, by the reasoning its customs use (`customs::closure_from`): "the
+//!    verb shine does not run, because the realm could not judge the gem it would leave: it is
+//!    described in words the gem's own realm does not explain".
 //!    Before that, an atom of where things are is refused as `Conflict` if the plan places a
 //!    thing another holder already holds, or places one thing with two holders (the stored
 //!    `held` query): "the lamp is already somewhere else, so the verb stash does not run",
@@ -150,6 +154,13 @@ impl Atom {
     }
 }
 
+/// The runner's own refusal, said in `message`. Since ikigai-core 0.4.0 `Error::Denied` holds a
+/// `Denial`, which also names the scopes a capability floor found missing; the runner refuses
+/// for its own reasons, so it names none.
+fn denied(message: String) -> Error {
+    Error::Denied(message.into())
+}
+
 /// The atom `subject` names, or the refusal for verb `verb` writing it: `Denied` for a
 /// sealed name, `InvalidArgument` for a name that is not an atom of the realm.
 fn atom_of(verb: &str, subject: &str) -> Result<Atom> {
@@ -157,7 +168,7 @@ fn atom_of(verb: &str, subject: &str) -> Result<Atom> {
     // border is legislation on both sides, and decisions 4 to 7 of the travel design (who
     // writes a portal, and how) stay open.
     if subject.starts_with("urn:resmud:portal:") {
-        return Err(Error::Denied(format!(
+        return Err(denied(format!(
             "the verb {verb} would change a way between realms, and no verb may change one: \
              that is legislation, not play"
         )));
@@ -172,7 +183,7 @@ fn atom_of(verb: &str, subject: &str) -> Result<Atom> {
         None
     };
     if let Some(what) = sealed {
-        return Err(Error::Denied(format!(
+        return Err(denied(format!(
             "the verb {verb} would change {what}, and no verb may change the realm, its rules \
              or its authors: that is legislation, not play"
         )));
@@ -285,13 +296,13 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     let author = match read_text(inv, &format!("{base}:author")).await {
         Ok(author) if is_key(&author) => author,
         Ok(author) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb} names \"{author}\" as its author, and no author has that name, \
                  so its signature cannot be checked"
             )))
         }
         Err(Error::NotFound(_)) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb} names no author, so its signature cannot be checked: its author \
                  can publish it again with their name"
             )))
@@ -308,13 +319,13 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     let verdict = match inv.issue(request).await {
         Ok(answer) => String::from_utf8_lossy(&answer.bytes).trim().to_string(),
         Err(Error::NotFound(_) | Error::Unresolved(_)) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb} names {author} as its author, and this realm has no author \
                  called {author}, so its signature cannot be checked"
             )))
         }
         Err(_) => {
-            return Err(Error::Denied(format!(
+            return Err(denied(format!(
                 "the verb {verb}'s signature cannot be checked against {author}'s key, so it \
                  does not run"
             )))
@@ -323,7 +334,7 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
     if verdict == "valid" || verdict.starts_with("valid:") {
         Ok(author)
     } else {
-        Err(Error::Denied(format!(
+        Err(denied(format!(
             "the verb {verb} is not what {author} signed, so it does not run: it was changed \
              after it was signed, or someone else signed it"
         )))
@@ -436,7 +447,7 @@ async fn condition(
                 .holding_atom()
                 .expect("a character's atom has a carries atom");
             if exists(inv, &carries).await? {
-                Err(Error::Denied(format!(
+                Err(denied(format!(
                     "the verb {verb} would write {key}'s character, \
                      and only {key}'s own player may change it once {key} exists"
                 )))
@@ -445,11 +456,11 @@ async fn condition(
             }
         }
         None if born.iter().any(|b| b == key) => create(),
-        None => Err(Error::Denied(format!(
+        None => Err(denied(format!(
             "the verb {verb} would change what {key} carries, \
              and only {key}'s own player may change it, or the verb that creates {key}"
         ))),
-        Some(_) => Err(Error::Denied(if atom.kind == "character" {
+        Some(_) => Err(denied(if atom.kind == "character" {
             format!(
                 "the verb {verb} would rewrite {key}'s character, \
                  and only {key}'s own player may change it once it exists"
@@ -472,6 +483,7 @@ async fn condition(
 #[allow(clippy::too_many_arguments)]
 async fn patched(
     inv: &Invocation<'_>,
+    realm: &str,
     verb: &str,
     atom: &Atom,
     plan: &str,
@@ -541,6 +553,24 @@ async fn patched(
                 refused.join("; ")
             ),
         });
+    }
+    // And a thing this realm could not judge afterwards is not written: customs refuse to
+    // guess at a word nothing explains, so no crossing could ever admit what the verb made.
+    // The runner serves one realm, so that realm is the thing's home. Code for the same reason
+    // the shapes' check is: the candidate is in no file yet, so no name answers its closure.
+    if atom.kind == "thing" {
+        let judged =
+            crate::customs::closure_from(inv, realm, &atom.key, realm, Some(&candidate)).await?;
+        if let crate::customs::Closure::Unjudged(why) = judged {
+            return Err(Error::InvalidArgument {
+                name: "plan".into(),
+                detail: format!(
+                    "the verb {verb} does not run, because the realm could not judge the {} it \
+                     would leave: {why}",
+                    atom.key
+                ),
+            });
+        }
     }
     Ok((candidate, read, condition))
 }
@@ -697,7 +727,7 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
             for atom in &atoms {
                 let token = format!("{CAP_WRITE_PREFIX}{}", atom.kind);
                 if !clamp.allows(&token) {
-                    return Err(Error::Denied(format!(
+                    return Err(denied(format!(
                         "the verb {verb} writes the {}, and it runs under no more than both \
                          {author}'s grant and yours, which together do not cover writing {}",
                         atom.said(),
@@ -711,7 +741,8 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
             let shapes = inv.source(&iri(&realm.shape_iri())).await?.bytes;
             let mut written = Vec::new();
             for atom in atoms {
-                let patch = patched(inv, &verb, &atom, &plan, &target, &shapes, &born).await?;
+                let patch =
+                    patched(inv, &realm.id, &verb, &atom, &plan, &target, &shapes, &born).await?;
                 written.push((atom, patch));
             }
 
@@ -763,7 +794,8 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
                     }
                     attempts += 1;
                     (candidate, read, condition) =
-                        patched(inv, &verb, &atom, &plan, &target, &shapes, &born).await?;
+                        patched(inv, &realm.id, &verb, &atom, &plan, &target, &shapes, &born)
+                            .await?;
                 }
                 if read.is_none() {
                     created.push(atom.name.clone());
@@ -832,9 +864,9 @@ mod tests {
         ] {
             match atom_of("annex", portal) {
                 Err(Error::Denied(said)) => {
-                    assert!(crate::is_plain(&said), "{said}");
+                    assert!(crate::is_plain(said.message()), "{said}");
                     assert_eq!(
-                        said,
+                        said.message(),
                         "the verb annex would change a way between realms, and no verb may change one: that is legislation, not play"
                     );
                 }

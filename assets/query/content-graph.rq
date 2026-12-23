@@ -4,6 +4,10 @@
 # `urn:resmud:room:id:{room}:realm`), so the line shows only what that realm admits (D-07).
 # Run over the contents atom alone, so a room's contents line hangs from that atom, the atoms
 # of the things in it and those things' customs, never from the world.
+#
+# The customs are read as the realm's listing of the thing (`…:listing:thing:id:{thing}`), which
+# says nothing for a thing that cannot be judged because of its own description, so that thing
+# is left out and the rest is still shown.
 PREFIX rms: <https://iriref.org/resmud/space#>
 SELECT ?line ?subject ?realm WHERE {
   { BIND(CONCAT(STR(?subject), ":content") AS ?line) }
@@ -17,7 +21,7 @@ SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rms:contains ?thing .
     FILTER(STRSTARTS(STR(?thing), "urn:resmud:thing:id:"))
-    BIND(CONCAT(STR(?realm), ":customs:thing:id:", STRAFTER(STR(?thing), "urn:resmud:thing:id:"))
+    BIND(CONCAT(STR(?realm), ":listing:thing:id:", STRAFTER(STR(?thing), "urn:resmud:thing:id:"))
          AS ?line)
   }
 }

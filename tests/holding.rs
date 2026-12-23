@@ -322,11 +322,18 @@ fn creating_a_room_needs_a_grant_for_its_contents_too() {
     w.publish("dig", DIG);
     let refused = w.play("sink urn:resmud:verb:id:dig");
     match &refused {
-        Err(Error::Denied(said)) => assert_eq!(
-            said,
-            "the verb dig writes the cellar's contents, and it runs under no more than both \
-             alice's grant and yours, which together do not cover writing what a room contains"
-        ),
+        Err(Error::Denied(said)) => {
+            assert_eq!(
+                said.message(),
+                "the verb dig writes the cellar's contents, and it runs under no more than both \
+                 alice's grant and yours, which together do not cover writing what a room \
+                 contains"
+            );
+            // The runner's own refusal, not the kernel's capability floor: since ikigai-core
+            // 0.4.0 a `Denial` carries the scopes a floor refusal lacked, and this one names
+            // none, so a door logs no `needs=` for it.
+            assert!(said.scopes().is_empty(), "{said:?}");
+        }
         other => panic!("expected a Denied, got {other:?}"),
     }
     assert!(!w.root().join("room/cellar.ttl").exists());
@@ -538,4 +545,65 @@ fn a_verb_cannot_place_a_thing_a_character_the_world_does_not_list_carries() {
     assert!(w
         .file("carries/bob.ttl")
         .contains("urn:resmud:thing:id:lamp"));
+}
+
+/// What a room says is there is what `take` picks up from it, whatever class the thing's own
+/// atom says it is. The forge's blaster says only that it is an energy lance, in the forge's
+/// words, and a dropped one used to vanish from the room's text while `take` still found it.
+#[test]
+fn a_dropped_thing_is_in_the_rooms_text_whatever_its_atom_calls_it() {
+    let host = Host::prepared(&["forge", "grove"], |base| {
+        let place = |rel: &str, from: &str, to: &str| {
+            let said = std::fs::read_to_string(base.join(rel)).unwrap();
+            assert!(said.contains(from), "{rel}: {said}");
+            std::fs::write(base.join(rel), said.replace(from, to)).unwrap();
+        };
+        place("character/alice.ttl", "room:id:kitchen", "room:id:smithy");
+        let carries = base.join("carries/alice.ttl");
+        let mut said = std::fs::read_to_string(&carries).unwrap();
+        said.push_str(
+            "<urn:resmud:character:id:alice> rm:carries <urn:resmud:thing:id:blaster> .\n",
+        );
+        std::fs::write(carries, said).unwrap();
+    })
+    .unwrap();
+    assert!(!host
+        .file("realm/forge/thing/blaster.ttl")
+        .contains("rm:Item"));
+    let line = "source urn:resmud:room:id:smithy:content:line";
+    let blaster = "the blaster. A blaster of blued steel, warm to the touch, humming faintly.";
+    assert_eq!(host.play(line).unwrap(), "Nothing here can be taken.");
+
+    host.play("sink urn:resmud:verb:name:drop blaster").unwrap();
+    assert_eq!(host.play(line).unwrap(), format!("You see {blaster}"));
+    let look = host.play("source urn:resmud:look").unwrap();
+    assert!(look.contains(&format!("You see {blaster}")), "{look}");
+    assert!(!look.contains("Nothing here can be taken"), "{look}");
+
+    host.play("sink urn:resmud:verb:name:take blaster").unwrap();
+    assert_eq!(host.play(line).unwrap(), "Nothing here can be taken.");
+    let look = host.play("source urn:resmud:look").unwrap();
+    assert!(look.contains(&format!("You carry {blaster}")), "{look}");
+}
+
+/// Only things: a character or a room a contents atom names is not something to take, so the
+/// room's text does not offer it, even when that atom also says its label and description.
+#[test]
+fn a_rooms_text_offers_only_things_to_take() {
+    let w = World::new();
+    std::fs::write(
+        w.path("content/kitchen.ttl"),
+        "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+         @prefix rms: <https://iriref.org/resmud/space#> .\n\
+         @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <urn:resmud:room:id:kitchen> rms:contains <urn:resmud:character:id:alice> .\n\
+         <urn:resmud:character:id:alice> a rm:Character ; rdfs:label \"Alice\" ;\n    \
+         rm:description \"A traveler.\" .\n",
+    )
+    .unwrap();
+    assert_eq!(
+        w.play("source urn:resmud:room:id:kitchen:content:line")
+            .unwrap(),
+        "Nothing here can be taken."
+    );
 }
