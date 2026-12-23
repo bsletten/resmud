@@ -26,7 +26,11 @@
 //! the check cannot read refuses every thing, as it refuses every verb. So does a graph whose
 //! schema the reasoning says it does not follow (the entailment's `rml:unfollowed`, such as a
 //! property made a subproperty of `rdfs:subClassOf`): what it entailed could stop short of
-//! what the thing is, so the realm cannot judge the thing, and says so.
+//! what the thing is, so the realm cannot judge the thing, and says so. And so does a word that
+//! neither core, space nor the thing's home realm's vocabulary explains (the stored
+//! `unexplained` query): the projection would drop it unread, so a grove thing that says
+//! `forge:charge 9`, a damage in the forge's words and nothing in the grove's, would pass as
+//! harmless. The atom's own schema explains no word, because an atom is not sealed.
 
 use std::sync::Arc;
 
@@ -262,11 +266,12 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
         }
         Err(e) => return Err(e),
     };
+    let home = format!("urn:resmud:realm:id:{home}:vocabulary");
     let mut graphs = vec![(name.clone(), atom)];
     for vocabulary in [
         "urn:resmud:vocabulary:id:core".to_string(),
         "urn:resmud:vocabulary:id:space".to_string(),
-        format!("urn:resmud:realm:id:{home}:vocabulary"),
+        home.clone(),
     ] {
         let bytes = inv
             .source(&iri(&vocabulary))
@@ -275,7 +280,7 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
             .bytes;
         graphs.push((vocabulary, bytes));
     }
-    let entailed = construct_confined(inv, entailment, graphs, json!({}))
+    let entailed = construct_confined(inv, entailment, graphs.clone(), json!({}))
         .await
         .map_err(|_| unjudged(&who, thing, "its way to reason did not run"))?;
     // Schema the reasoning says it does not follow (`rml:unfollowed`, see entailment.rq): what
@@ -290,6 +295,31 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
             &who,
             thing,
             "it is described in words its way to reason cannot follow",
+        ));
+    }
+    // A word no vocabulary it is read by explains: the projection below would drop it unread,
+    // so the closure would stop short of what the thing is and say nothing about it.
+    let unexplained = read_text(inv, "urn:resmud:query:id:unexplained").await?;
+    // The query tells the atom from the vocabularies, so it reads those two by fixed names.
+    let judged = graphs
+        .into_iter()
+        .map(|(graph, bytes)| {
+            let graph = if graph == name {
+                "urn:resmud:judged:atom".to_string()
+            } else if graph == home {
+                "urn:resmud:judged:vocabulary".to_string()
+            } else {
+                graph
+            };
+            (graph, bytes)
+        })
+        .collect();
+    let unexplained = construct_confined(inv, unexplained, judged, json!({})).await?;
+    if !unexplained.trim().is_empty() {
+        return Err(unjudged(
+            &who,
+            thing,
+            &format!("it is described in words the {thing}'s own realm does not explain"),
         ));
     }
     let projection = read_text(inv, "urn:resmud:query:id:closure").await?;
