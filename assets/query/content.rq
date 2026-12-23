@@ -4,20 +4,27 @@
 # saying so. The order is the outer ORDER BY's, the one order SPARQL promises:
 # GROUP_CONCAT's is unspecified, and an ordered subquery inside an OPTIONAL did not keep its
 # order through the store.
+#
+# What can be taken is what `take` picks up: any thing the room contains, by its name
+# (urn:resmud:thing:id:), whatever class its atom says it is. A thing may say what it is only in
+# its own realm's words (the forge's blaster is an energy lance, and never says rm:Item), so a
+# class asked for here would hide a thing that is there to take.
 PREFIX rm:   <https://iriref.org/resmud/core#>
 PREFIX rms:  <https://iriref.org/resmud/space#>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?line ?subject WHERE {
   {
     ?subject rms:contains ?item .
-    ?item a rm:Item ; rdfs:label ?label ; rm:description ?description .
+    FILTER(STRSTARTS(STR(?item), "urn:resmud:thing:id:"))
+    ?item rdfs:label ?label ; rm:description ?description .
     BIND(CONCAT("You see the ", ?label, ". ", ?description) AS ?line)
   }
   UNION
   {
     FILTER NOT EXISTS {
       ?subject rms:contains ?any .
-      ?any a rm:Item ; rdfs:label ?anyLabel ; rm:description ?anyDescription .
+      FILTER(STRSTARTS(STR(?any), "urn:resmud:thing:id:"))
+      ?any rdfs:label ?anyLabel ; rm:description ?anyDescription .
     }
     BIND("Nothing here can be taken." AS ?line)
   }
