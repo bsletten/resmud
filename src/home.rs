@@ -19,6 +19,13 @@
 //! `sight::characters` is code). [`home`] reads each hosted realm's list and answers the key
 //! of the first that names the thing or room.
 //!
+//! **Why the current realm is code.** What a character carries is asked again in the realm it
+//! is in (D-07), so a character's inventory, a look at a name and the moves need the realm of
+//! her place: [`current`], at `urn:resmud:character:id:{c}:realm`, the home realm of the room
+//! her own atom places her in. Her place is an ANSWER (the room's key), and a named request
+//! can fix an answer only as an argument, never splice it into the name it forwards to
+//! (`urn:resmud:room:id:{room}:realm`), so one read is made after the other here.
+//!
 //! **Why the lists are checked when the host opens.** The union reads a file from whichever
 //! directory holds it, and the home realm comes from the lists, so a hand-edited list could
 //! give a thing a home whose directory does not hold it, and two realms holding one key would
@@ -188,6 +195,65 @@ pub(crate) fn home(kind: &'static str, realms: Vec<String>) -> AsyncFnEndpoint {
             .input(
                 ArgSpec::new(kind)
                     .summary(format!("the {kind}'s key"))
+                    .class(XSD_STRING)
+                    .binding(),
+            )
+            .output("text/plain;charset=utf-8"),
+    )
+}
+
+/// The current realm of a character, bound at `urn:resmud:character:id:{character}:realm`: the
+/// home realm of the room the character's own atom places it in
+/// (`urn:resmud:character:id:{character}:place`, then `urn:resmud:room:id:{room}:realm`), as
+/// plain text. A character with no place, or in a room no hosted realm lists, has none: the
+/// error is the read's, so whatever needs the realm fails closed.
+///
+/// In a host of one realm the answer is that realm's key, and nothing is read: every room is
+/// that realm's, as [`home`] answers.
+pub(crate) fn current(realms: Vec<String>) -> AsyncFnEndpoint {
+    let id = "resmud-home-character";
+    AsyncFnEndpoint::new(id, move |inv| {
+        let realms = realms.clone();
+        Box::pin(async move {
+            let key = inv
+                .bindings
+                .get("character")
+                .unwrap_or_default()
+                .to_string();
+            if !is_key(&key) {
+                return Err(Error::InvalidArgument {
+                    name: "character".into(),
+                    detail: format!("\"{key}\" is not the name of a character"),
+                });
+            }
+            if let [only] = realms.as_slice() {
+                return Ok(text(only.clone()).cacheable());
+            }
+            let place = inv
+                .source(&iri(&format!("urn:resmud:character:id:{key}:place")))
+                .await?;
+            let room = String::from_utf8_lossy(&place.bytes).trim().to_string();
+            if !is_key(&room) {
+                return Err(Error::NotFound(format!("the {key} is in no room here")));
+            }
+            let realm = inv
+                .source(&iri(&format!("urn:resmud:room:id:{room}:realm")))
+                .await?;
+            Ok(text(String::from_utf8_lossy(&realm.bytes).trim().to_string()).cacheable())
+        })
+    })
+    .with_description(
+        Description::new(id)
+            .title("The realm a character is in")
+            .summary(
+                "The key of the home realm of the room the character's atom places it in, as \
+                 plain text; in a host of one realm, that realm.",
+            )
+            .verb(Verb::Source)
+            .verb(Verb::Meta)
+            .input(
+                ArgSpec::new("character")
+                    .summary("the character's key")
                     .class(XSD_STRING)
                     .binding(),
             )

@@ -13,6 +13,14 @@
 //!   answer is a small graph a composition can join: `<thing> rml:customs <realm>`, and one
 //!   `rml:refusal` per line the shapes say, in plain words. No line is an admission.
 //!
+//! - **The listing** (`urn:resmud:realm:id:{realm}:listing:thing:id:{thing}`) is what a room's
+//!   text and an inventory read of each thing: the customs answer or, for a thing whose own
+//!   description stops the realm from judging it, nothing at all. So one such thing is left out
+//!   and the rest is shown, as `take`, `drop` and a look at its name already have it. It never
+//!   admits: no answer is no `rml:customs`. What stops the realm from judging anything (its
+//!   shapes, its entailment or a vocabulary cannot be read) is still an error, so a broken
+//!   realm never reads as an empty one. Code, because no composition catches a refusal.
+//!
 //! **Why this is code.** Both are stored queries joined, and the reasoning stays data (a
 //! realm that reasons another way names another query). But the reasoning must run confined
 //! to the graphs it names, so that nothing else a realm serves can be read into a thing's
@@ -59,6 +67,18 @@ async fn read_text(inv: &Invocation<'_>, name: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&answer.bytes).trim().to_string())
 }
 
+/// The bytes a corridor is named by (its content id): every graph it serves, in order, each
+/// after its length, so no two lists of parts make the same bytes, whatever bytes a graph
+/// holds (IN-03 of the phase 4 review: parts joined by NUL could, when a graph held a NUL).
+fn identity<'a>(parts: impl IntoIterator<Item = &'a [u8]>) -> Vec<u8> {
+    let mut identity = Vec::new();
+    for part in parts {
+        identity.extend_from_slice(&(part.len() as u64).to_be_bytes());
+        identity.extend_from_slice(part);
+    }
+    identity
+}
+
 /// The realm's shapes against one candidate graph, in a corridor that holds only the
 /// candidate, the shapes and the query module. Each violation is one line, after one line
 /// for each construct the shapes use that the check cannot read (the stored `unsupported`
@@ -71,20 +91,24 @@ pub(crate) async fn violations(
 ) -> Result<Vec<String>> {
     let turtle = || ReprType::new("text/turtle").with_param("charset", "utf-8");
     let data = candidate.into_bytes();
-    let corridor_id = Representation::new(turtle(), data.clone()).content_id();
+    // The corridor is named by everything it serves, the candidate AND the shapes, and the
+    // kernel keys a confined answer on that name: so an answer kept from one call is served
+    // again only to a call over the very same two graphs, and each graph may be kept. (Kept,
+    // a customs answer is too, so an inventory or a room's text that reads one stays cached
+    // until an atom it read changes, D-07.)
+    let corridor_id =
+        Representation::new(turtle(), identity([data.as_slice(), shapes.as_slice()])).content_id();
     let corridor = EndpointSpace::new()
-        // Uncacheable on purpose: the candidate is this call's, so nothing read from it may
-        // be kept for the next one.
         .bind(
             Exact::new("urn:resmud:candidate:data"),
             FnEndpoint::new("resmud-candidate", move |_| {
-                Ok(Representation::new(turtle(), data.clone()))
+                Ok(Representation::new(turtle(), data.clone()).cacheable())
             }),
         )
         .bind(
             Exact::new("urn:resmud:candidate:shape"),
             FnEndpoint::new("resmud-candidate-shape", move |_| {
-                Ok(Representation::new(turtle(), shapes.clone()))
+                Ok(Representation::new(turtle(), shapes.clone()).cacheable())
             }),
         );
     let unsupported = read_text(inv, "urn:resmud:query:id:unsupported").await?;
@@ -119,30 +143,35 @@ pub(crate) async fn violations(
 
 /// Run the CONSTRUCT `query` (its text) in a corridor holding only `graphs` (each a name and
 /// the Turtle it stands for) and the query module, over all of them, with `bindings`, and
-/// answer N-Triples. The corridor's graphs are this call's, so nothing is cached from them.
+/// answer N-Triples. The corridor is named by every graph it serves, name and bytes, and the
+/// kernel keys a confined answer on that name, so what is kept from it is served again only
+/// to a call over the very same graphs.
 async fn construct_confined(
     inv: &Invocation<'_>,
     query: String,
     graphs: Vec<(String, Vec<u8>)>,
     bindings: Value,
 ) -> Result<String> {
-    let mut identity = Vec::new();
+    let corridor_id = Representation::new(
+        turtle(),
+        identity(
+            graphs
+                .iter()
+                .flat_map(|(name, bytes)| [name.as_bytes(), bytes.as_slice()]),
+        ),
+    )
+    .content_id();
     let mut corridor = EndpointSpace::new();
     let mut names = Vec::new();
     for (name, bytes) in graphs {
-        identity.extend_from_slice(name.as_bytes());
-        identity.push(0);
-        identity.extend_from_slice(&bytes);
-        identity.push(0);
         names.push(name.clone());
         corridor = corridor.bind(
             Exact::new(name.as_str()),
             FnEndpoint::new("resmud-closure-graph", move |_| {
-                Ok(Representation::new(turtle(), bytes.clone()))
+                Ok(Representation::new(turtle(), bytes.clone()).cacheable())
             }),
         );
     }
-    let corridor_id = Representation::new(turtle(), identity).content_id();
     let confined = inv.confine(
         iri(&format!("urn:resmud:corridor:closure:{corridor_id}")),
         Arc::new(Fallback::new(vec![
@@ -171,7 +200,7 @@ fn unjudged(who: &str, thing: &str, why: &str) -> Error {
 
 /// What realm `realm` is called in a sentence: its atom's label, its first letter lowered
 /// ("the first realm", "the forge"), or "the {realm}" when it has none that is plain words.
-async fn said(inv: &Invocation<'_>, realm: &str) -> String {
+pub(crate) async fn said(inv: &Invocation<'_>, realm: &str) -> String {
     let atom = format!("urn:resmud:realm:id:{realm}");
     let label = select(
         inv,
@@ -377,10 +406,7 @@ pub(crate) fn closure(realms: Vec<String>) -> AsyncFnEndpoint {
                     return Err(unjudged(&said(inv, &realm).await, &thing, &why))
                 }
             };
-            Ok(Representation::new(
-                ReprType::new(N_TRIPLES),
-                closure.into_bytes(),
-            ))
+            Ok(Representation::new(ReprType::new(N_TRIPLES), closure.into_bytes()).cacheable())
         })
     })
     .with_description(
@@ -463,7 +489,8 @@ pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
             Ok(Representation::new(
                 ReprType::new(N_TRIPLES),
                 (triples.join("\n") + "\n").into_bytes(),
-            ))
+            )
+            .cacheable())
         })
     })
     .with_description(
@@ -489,4 +516,87 @@ pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
             )
             .output(N_TRIPLES),
     )
+}
+
+/// Whether it is thing `thing`'s own description that stops realm `realm` from judging it.
+/// Anything else is not the thing's doing.
+async fn unjudged_itself(inv: &Invocation<'_>, realm: &str, thing: &str) -> bool {
+    matches!(
+        closure_of(inv, realm, thing).await,
+        Ok(Closure::Unjudged(_))
+    )
+}
+
+/// The endpoint at `urn:resmud:realm:id:{realm}:listing:thing:id:{thing}`, for a host of
+/// `realms`: the customs answer, or an empty graph for a thing that cannot be judged because of
+/// what it is itself (see the module). An empty answer is worked out again on every read: it
+/// stands on a refusal, which the kernel does not keep.
+pub(crate) fn listing(realms: Vec<String>) -> AsyncFnEndpoint {
+    AsyncFnEndpoint::new("resmud-listing", move |inv| {
+        let realms = realms.clone();
+        Box::pin(async move {
+            read_only(inv, "what a realm lists of a thing")?;
+            let (realm, thing) = keys(inv, &realms)?;
+            let customs = inv
+                .source(&iri(&format!(
+                    "urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"
+                )))
+                .await;
+            let listed = match customs {
+                Ok(answer) => answer.bytes,
+                Err(_) if unjudged_itself(inv, &realm, &thing).await => Vec::new(),
+                Err(e) => return Err(e),
+            };
+            Ok(Representation::new(ReprType::new(N_TRIPLES), listed).cacheable())
+        })
+    })
+    .with_description(
+        Description::new("resmud-listing")
+            .title("What a realm lists of a thing")
+            .summary(
+                "The realm's customs over the thing, or nothing when the thing's own \
+                 description stops the realm from judging it, so a list leaves out that thing \
+                 and shows the rest.",
+            )
+            .verb(Verb::Source)
+            .verb(Verb::Meta)
+            .input(
+                ArgSpec::new("realm")
+                    .summary("the key of the realm whose rooms and inventories list the thing")
+                    .class(XSD_STRING)
+                    .binding(),
+            )
+            .input(
+                ArgSpec::new("thing")
+                    .summary("the thing's key")
+                    .class(XSD_STRING)
+                    .binding(),
+            )
+            .output(N_TRIPLES),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::identity;
+
+    #[test]
+    fn a_corridors_identity_never_names_two_lists_of_graphs_alike() {
+        // IN-03 of the phase 4 review: the cache keys a confined answer on the corridor's name,
+        // so two different lists of graphs must never give the same identity, even when a
+        // graph's bytes hold a NUL.
+        type Parts = &'static [&'static [u8]];
+        let pairs: [(Parts, Parts); 3] = [
+            (&[b"a\0b", b"c"], &[b"a", b"b\0c"]),
+            (&[b"data\0", b"shapes"], &[b"data", b"\0shapes"]),
+            (&[b"x", b""], &[b"x\0"]),
+        ];
+        for (one, other) in pairs {
+            assert_ne!(
+                identity(one.iter().copied()),
+                identity(other.iter().copied()),
+                "{one:?} and {other:?}"
+            );
+        }
+    }
 }

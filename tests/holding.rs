@@ -31,7 +31,7 @@ fn a_room_with_no_contents_atom_reads_as_empty_and_the_first_drop_creates_it() {
         w.play("source urn:resmud:look").unwrap(),
         "A small walled garden. Mint grows between the stones.\n\
          Nothing here can be taken.\n\
-         Exits: west.\n\
+         Exits: east, west.\n\
          You carry the lamp. A brass lamp, dull with age."
     );
     let garden = || Request::new(Verb::Source, iri("urn:resmud:view:room:id:garden"));
@@ -52,7 +52,7 @@ fn a_room_with_no_contents_atom_reads_as_empty_and_the_first_drop_creates_it() {
         w.play("source urn:resmud:look").unwrap(),
         "A small walled garden. Mint grows between the stones.\n\
          You see the lamp. A brass lamp, dull with age.\n\
-         Exits: west.\n\
+         Exits: east, west.\n\
          You carry nothing."
     );
     assert_eq!(

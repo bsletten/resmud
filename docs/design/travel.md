@@ -66,6 +66,7 @@ Names follow `smallest-playable.md`: singular, the type first, partitioned by a 
 | home realm | `urn:resmud:thing:id:{thing}:realm` | composition | the realm whose directory holds the thing's atom. Answered from `world.txt`, which becomes one list per realm |
 | closure | `urn:resmud:realm:id:{realm}:closure:thing:id:{thing}` | composition | the realm's entailment run over the thing's atom, core and the thing's home vocabulary, **projected to core terms**. This is the hub. In this build all three realms point at RDFS's four rules, so a thing's closure is the same in each, and customs always reads the closure in the realm doing customs, so a realm with weaker reasoning cannot carry a thing past a stronger realm's customs. The realm key in this name is proposed: it is Matt's proposal, following decision 3 (per-realm entailment makes a thing's closure depend on the realm asking), not part of what Brian decided |
 | customs | `urn:resmud:realm:id:{realm}:customs:thing:id:{thing}` | composition | the realm's shapes run over the thing's closure in that realm, alone (the confined corridor the verb runner already uses). Answers admitted or refused, with the shape's message |
+| listing | `urn:resmud:realm:id:{realm}:listing:thing:id:{thing}` | endpoint (code: no composition catches a refusal) | what a room's text and an inventory read of each thing: the customs answer, or nothing when the thing's own description stops the realm from judging it, so that thing is left out and the rest is shown. A realm whose rules or reasoning cannot be read is still an error, never an empty room |
 | face | `urn:resmud:realm:id:{realm}:face:thing:id:{thing}` | **transreption** | the thing's closure presented in the realm: the joining portal's correspondence if it names the thing's class, else the realm's default face for its core class, else the thing as it is. Golden-threaded from the thing's atom, the portal and the realm face |
 | character | `urn:resmud:character:id:{character}` | **atom** (`character/{character}.ttl`, beside `realm/`) | the character's own atom, in no realm's directory (decision 1). `go` writes it and nothing else, and a character a verb creates (resmud#61) is written here too |
 | carries | `urn:resmud:character:id:{character}:carries` | **atom**, directory proposed (`carries/{character}.ttl`, beside `realm/`) | what the character holds, one triple per thing (resmud#52), outside every realm with the character (decision 1). The things it names keep their home realm. The directory is Matt's proposal, not part of Brian's decision: decision 1 puts this atom outside every realm, and this row proposes where. It keeps its own kind's directory, `carries/`, not a path under `character/`, because `WRITABLE_KINDS` (`src/lib.rs`) names each writable kind after the directory its files live in |
@@ -249,3 +250,13 @@ Decisions 1-3 are decided above; these four wait for play.
 7. **Who accepts a realm's first portal.** Before anyone has standing in a new realm, someone has
    to accept its first border. That is one concrete instance of genesis, your open problem of who
    mints the first grant without a root account.
+8. **Legislation is read when the host starts.** A realm's atom (what it accepts), its shapes,
+   its vocabulary and the portals are written only by the operator, outside the kernel, and the
+   kernel keeps what it read of them until a write through the kernel cuts it, which none ever
+   makes. So a change to legislation takes effect only when the host restarts: un-accepting a
+   portal while the host runs leaves it open (WR-05 of the phase 4 review, observed in a probe).
+   This build documents that and builds nothing for it: changing legislation outside the kernel
+   means restarting the host. The choices: read legislation uncacheable (customs answers then
+   stop being cached, the cost 04-04 avoided); give the operator a way through the kernel, such
+   as a reload that cuts those files' threads; or keep restart as the rule. Which one fits how
+   a realm's politics will change its laws?

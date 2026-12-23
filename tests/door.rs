@@ -177,7 +177,7 @@ fn moving_and_dropping_through_the_door_change_what_everyone_sees() {
         said(door.eval("look")),
         "A small walled garden. Mint grows between the stones.\n\
          You see the lamp. A brass lamp, dull with age.\n\
-         Exits: west.\n\
+         Exits: east, west.\n\
          You carry nothing."
     );
 }

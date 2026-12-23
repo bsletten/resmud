@@ -2,19 +2,28 @@
 # an inventory is said the same way every time (resmud#58). The query adapter joins the rows
 # with a space (`separator`), into one line. A character carrying nothing answers one row
 # saying so. The order is the outer ORDER BY's, the one order SPARQL promises.
+#
+# A thing is said only when the customs of the realm the character is in (`?realm`, among the
+# graphs `carries-graph` lists) admit it: an answer that says `rml:customs` for that realm and
+# no `rml:refusal` (D-07). A thing that realm refuses is not there for her here, and is there
+# again in a realm that admits it: what she carries is asked again where she is, and nothing
+# is written. She carries nothing here when nothing she carries is admitted.
 PREFIX rm:   <https://iriref.org/resmud/core#>
+PREFIX rml:  <urn:resmud:term:name:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-SELECT ?line ?subject WHERE {
+SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rm:carries ?item .
-    ?item rdfs:label ?label ; rm:description ?description .
+    ?item rdfs:label ?label ; rm:description ?description ; rml:customs ?realm .
+    FILTER NOT EXISTS { ?item rml:refusal ?refusal }
     BIND(CONCAT("You carry the ", ?label, ". ", ?description) AS ?line)
   }
   UNION
   {
     FILTER NOT EXISTS {
       ?subject rm:carries ?any .
-      ?any rdfs:label ?anyLabel ; rm:description ?anyDescription .
+      ?any rdfs:label ?anyLabel ; rm:description ?anyDescription ; rml:customs ?realm .
+      FILTER NOT EXISTS { ?any rml:refusal ?anyRefusal }
     }
     BIND("You carry nothing." AS ?line)
   }

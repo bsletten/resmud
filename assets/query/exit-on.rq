@@ -1,0 +1,10 @@
+# The name of a room's exit on one bearing that leads to one room: what a portal joins.
+# ?subject (the room), ?bearing and ?to (the room it leads to, as exit-to answered it) are
+# bound by the caller, and the graph is the room's atom.
+PREFIX rms: <https://iriref.org/resmud/space#>
+SELECT ?line ?subject ?bearing ?to WHERE {
+  ?subject rms:exit ?exit .
+  ?exit rms:bearing ?bearing ; rms:leadsTo ?to .
+  BIND(STR(?exit) AS ?line)
+}
+ORDER BY ?line

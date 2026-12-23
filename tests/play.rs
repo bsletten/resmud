@@ -207,7 +207,7 @@ fn moving_and_dropping_change_what_everyone_sees() {
         w.play("source urn:resmud:look").unwrap(),
         "A small walled garden. Mint grows between the stones.\n\
          You see the lamp. A brass lamp, dull with age.\n\
-         Exits: west.\n\
+         Exits: east, west.\n\
          You carry nothing."
     );
     // The garden's public text, read by anyone who may read the realm, says the same.

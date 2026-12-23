@@ -121,7 +121,9 @@ pub const WRITABLE_KINDS: [&str; 5] = ["thing", "character", "room", "content", 
 /// directories of what belongs to no realm: `character/`, each character's atom, and
 /// `carries/`, what each character carries (travel decision 1: a character belongs to no
 /// realm, so leaving one is only a change of place). Both must exist: the realm serves them,
-/// and a file mount whose directory is missing serves nothing.
+/// and a file mount whose directory is missing serves nothing. A base may also hold
+/// `portal/`, the ways between realms, which belong to neither realm they join; a base
+/// without it has no portals, and no border in it opens.
 #[derive(Clone, Debug)]
 pub struct Realm {
     id: String,
@@ -395,6 +397,14 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
             "urn:resmud:character:id:{character}",
             "urn:file:character/{character}.ttl",
         ),
+        // A portal: one way between two realms, beside `realm/` because it belongs to
+        // neither. Source-only, like every atom, and written by the operator alone: no
+        // player holds a grant to write `portal/`, and the verb runner seals every name
+        // under `urn:resmud:portal:` (decisions 4 to 7 of the travel design stay open).
+        view(
+            "urn:resmud:portal:id:{portal}",
+            "urn:file:portal/{portal}.ttl",
+        ),
         // Where things are (what each room contains, what each character carries) is not a
         // view here: `holding` reads those files, and answers an empty graph for a file that
         // is not there (see `realm_space`).
@@ -412,21 +422,30 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
             "place",
             "urn:resmud:character:id:{character}",
         ),
-        // What a character carries: the carries atom and the atoms of the things it lists,
-        // never the world.
+        // What a character carries: the carries atom, the atoms of the things it lists and
+        // each thing's customs in the realm she is in, never the world.
         query_in(
             "urn:resmud:character:id:{character}:carries:graph",
             "carries-graph",
             "urn:resmud:character:id:{character}",
             "urn:resmud:character:id:{character}:carries",
-        ),
-        // One sentence per thing, by label then by name, joined into one line.
+        )
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:character:id:{character}:realm"),
+        )),
+        // One sentence per thing the realm she is in admits, by label then by name, joined
+        // into one line (D-07).
         query_over(
             "urn:resmud:character:id:{character}:inventory",
             "inventory",
             "urn:resmud:character:id:{character}",
             "urn:resmud:character:id:{character}:carries:graph",
         )
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:character:id:{character}:realm"),
+        ))
         .fixing(FixedArgument::value("separator", " ")),
         query_atom(
             "urn:resmud:character:id:{character}:description",
@@ -459,7 +478,8 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
             "urn:resmud:character:id:{character}",
             "urn:resmud:character:id:{character}:sees:graph",
         ),
-        // Look at one name: its description, if the character sees it (`sight`).
+        // Look at one name: its description, if the character sees it and, for a thing, the
+        // realm she is in admits it (`sight`).
         TopologyRule::named_template(
             "urn:resmud:character:id:{character}:look:name:{name}",
             "urn:resmud:seen",
@@ -469,26 +489,39 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
         .fixing(FixedArgument::reference_template(
             "sees",
             template("urn:resmud:character:id:{character}:sees"),
+        ))
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:character:id:{character}:realm"),
         )),
         query_atom(
             "urn:resmud:room:id:{room}:description",
             "description",
             "urn:resmud:room:id:{room}",
         ),
-        // What a room holds: the contents atom and the atoms of the things it lists, never
-        // the world.
+        // What a room holds: the contents atom, the atoms of the things it lists and each
+        // thing's customs in the room's own realm, never the world.
         query_in(
             "urn:resmud:room:id:{room}:content:graph",
             "content-graph",
             "urn:resmud:room:id:{room}",
             "urn:resmud:room:id:{room}:content",
-        ),
+        )
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:room:id:{room}:realm"),
+        )),
+        // One sentence per thing the room's realm admits (D-07).
         query_over(
             "urn:resmud:room:id:{room}:content:line",
             "content",
             "urn:resmud:room:id:{room}",
             "urn:resmud:room:id:{room}:content:graph",
         )
+        .fixing(FixedArgument::reference_template(
+            "realm",
+            template("urn:resmud:room:id:{room}:realm"),
+        ))
         .fixing(FixedArgument::value("separator", " ")),
         // One row per exit, by bearing then by name, joined into one sentence.
         query_atom(
@@ -580,7 +613,7 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         .bind(Exact::new("urn:resmud:seen"), sight::seen())
         .bind(
             Exact::new("urn:resmud:world:character"),
-            sight::characters(),
+            sight::characters(keys.clone()),
         )
         .bind(Exact::new("urn:resmud:verb:name:go"), edge::go())
         .bind(Exact::new("urn:resmud:verb:name:take"), edge::take())
@@ -612,7 +645,8 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
             template("urn:resmud:character:id:{character}:carries"),
             holding::holding("carries", "character"),
         );
-    // A thing's or a room's home realm, and a thing's closure and customs in a realm. Tried
+    // A thing's or a room's home realm, the realm a character is in, and a thing's closure and
+    // customs in a realm. Tried
     // before the resource map, for the same reason: its thing and room views would otherwise
     // take `blaster:realm` as a thing's key.
     let realm_names = EndpointSpace::new()
@@ -625,12 +659,20 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
             home::home("room", keys.clone()),
         )
         .bind(
+            template("urn:resmud:character:id:{character}:realm"),
+            home::current(keys.clone()),
+        )
+        .bind(
             template("urn:resmud:realm:id:{realm}:closure:thing:id:{thing}"),
             customs::closure(keys.clone()),
         )
         .bind(
             template("urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"),
             customs::customs(keys.clone()),
+        )
+        .bind(
+            template("urn:resmud:realm:id:{realm}:listing:thing:id:{thing}"),
+            customs::listing(keys.clone()),
         );
     // A character's atoms belong to no realm (travel decision 1): they live beside `realm/`,
     // in `character/` and `carries/`, so leaving a realm is only a change of place. They keep
@@ -646,6 +688,13 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         .bind(
             template("urn:file:carries/{path}"),
             ikigai_fs::FileEndpoint::new(first.base().join("carries")).cacheable(),
+        )
+        // The portals, beside `realm/` too: each joins two realms and belongs to neither.
+        // Read only by `go`'s border, through the portal's Source-only name; inside the
+        // `Level`, so no caller reaches the files, and no player's capability writes them.
+        .bind(
+            template("urn:file:portal/{path}"),
+            ikigai_fs::FileEndpoint::new(first.base().join("portal")).cacheable(),
         )
         // The directory itself, so its listing (every carries atom there is) can be read:
         // the held check asks whether any character carries a thing (`holding::atoms`).
@@ -753,8 +802,15 @@ pub fn kernel(realm: &Realm, extra: Vec<Arc<dyn Space>>) -> Result<Kernel, Decla
 /// two realms are opened at different bases or share a key, when two realms hold a room or
 /// thing of the same key, or when a realm's world list disagrees with the directories: it
 /// names a room or thing whose file is not in that realm's directory, or one another realm
-/// holds. Those are read once, here; nothing in play writes a world list in a host of several
-/// realms, so they hold for as long as it runs.
+/// holds, or a realm holds a thing no list names, or a room's contents in a realm that does not
+/// hold the room. Those are read once, here; nothing in play writes a world list in a host of
+/// several realms, so they hold for as long as it runs.
+///
+/// **Legislation is read when the host starts.** A realm's atom, shapes and vocabulary, and
+/// the portals, are written only by the operator, outside the kernel, and their reads are
+/// kept until a write through the kernel cuts them, which none ever makes. So changing them
+/// means restarting the host: a portal un-accepted while it runs stays open until then (WR-05 of
+/// the phase 4 review, decision 8 of docs/design/travel.md, open).
 ///
 /// ```
 /// let base = tempfile::tempdir().unwrap();
@@ -806,9 +862,10 @@ pub fn corridor(character: &str) -> Scope {
 
 /// The capability a player playing `character` in `realm` holds: the principal (the
 /// character's own name), play and verb running, signing (to publish a verb), reading the
-/// realm and every character's atoms (what a character sees reads who else is here), and
-/// writing the atoms a move or a verb may rewrite. Writing the realm's shapes, its realm atom
-/// and its authors is not in it: no player holds that.
+/// realm, every character's atoms (what a character sees reads who else is here) and the
+/// portals beside `realm/` (a crossing reads them under the traveler's own capability), and
+/// writing the atoms a move or a verb may rewrite. Writing the realm's shapes, its realm atom,
+/// its authors and any portal is not in it: no player holds that.
 ///
 /// A player may write the whole of `character/` and `carries/`, beside `realm/`, so that a
 /// verb it runs can create a new character there (a verb writes no more than its caller
@@ -824,6 +881,7 @@ pub fn player(realm: &Realm, character: &str) -> Capability {
         realm.fs_scope("read", ""),
         realm.base_scope("read", "character"),
         realm.base_scope("read", "carries"),
+        realm.base_scope("read", "portal"),
         realm.fs_scope("write", "verb"),
         realm.fs_scope("write", "world.txt"),
     ];
@@ -842,10 +900,10 @@ pub fn player(realm: &Realm, character: &str) -> Capability {
 
 /// The capability a player playing `character` holds in a host of `realms`, as [`player`]
 /// holds in one: the principal, play and verb running, signing, reading every hosted realm's
-/// directory and every character's atoms, and writing the atoms a move rewrites: each realm's
+/// directory, every character's atoms and the portals, and writing the atoms a move rewrites: each realm's
 /// things, rooms and rooms' contents, and beside `realm/` the characters and what they carry.
 ///
-/// It writes no realm's world list, shapes, realm atom or vocabulary, and no verb: nothing in
+/// It writes no realm's world list, shapes, realm atom or vocabulary, no portal, and no verb: nothing in
 /// play writes a world list in a host of several realms (the verb runner, the one writer that
 /// registers what it creates, runs only in a host of one), and a list that changed under a
 /// running host could not be checked against the directories again ([`kernel_of`] checks them
@@ -859,6 +917,7 @@ pub fn player_of(realms: &[Realm], character: &str) -> Capability {
     if let Some(first) = realms.first() {
         scopes.push(first.base_scope("read", "character"));
         scopes.push(first.base_scope("read", "carries"));
+        scopes.push(first.base_scope("read", "portal"));
     }
     for realm in realms {
         scopes.push(realm.fs_scope("read", ""));
