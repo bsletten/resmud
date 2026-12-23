@@ -1,0 +1,8 @@
+# The forge's one room. It has no exit yet: the portal into the grove comes with the border.
+@prefix rm:   <https://iriref.org/resmud/core#> .
+@prefix rms:  <https://iriref.org/resmud/space#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+
+<urn:resmud:room:id:smithy> a rms:Room ;
+    rdfs:label "smithy" ;
+    rm:description "A smithy loud with hammers. Sparks drift up into the dark of the roof." .
