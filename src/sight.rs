@@ -180,7 +180,8 @@ pub fn seen() -> AsyncFnEndpoint {
 /// At home (the realm whose world list names the thing, `urn:resmud:thing:id:{thing}:realm`)
 /// the thing is shown as it is: the face atom is not read, and the query is given an empty
 /// graph in its place, so no entry can apply. A realm with no face atom shows everything as it
-/// is.
+/// is. A thing whose own description stops the realm from judging it has no face there: the
+/// answer is empty, and never an error a whole look would fail on.
 ///
 /// **Why this is code.** Whether the face atom is read at all depends on an answer, the
 /// thing's home realm; the query takes the thing only as `bindings=`, which no named request
@@ -198,7 +199,15 @@ pub(crate) fn face(realms: Vec<String>) -> AsyncFnEndpoint {
                     .trim()
                     .to_string();
             let hub = format!("urn:resmud:realm:id:{realm}:closure:thing:id:{thing}");
-            let closure = inv.source(&iri(&hub)).await?.bytes;
+            let closure = match inv.source(&iri(&hub)).await {
+                Ok(answer) => answer.bytes,
+                // A thing whose own description stops the realm from judging it has no face
+                // there: no words, so a list that reads its face shows the rest without it.
+                Err(_) if customs::unjudged_itself(inv, &realm, &thing).await => {
+                    return Ok(Representation::new(ReprType::new(N_TRIPLES), Vec::new()).cacheable())
+                }
+                Err(e) => return Err(e),
+            };
             // At home the thing is shown as it is, and the face atom is not read. A realm that
             // keeps no face shows everything as it is.
             let atom = format!("urn:resmud:realm:id:{realm}:face");

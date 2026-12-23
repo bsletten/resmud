@@ -1,0 +1,77 @@
+# The words a thing's atom uses that no vocabulary it is read by explains, each as one triple,
+# `<urn:resmud:judged:atom> rml:unexplained ?word`. Run over the thing's atom, named
+# urn:resmud:judged:atom, the core and space vocabularies by their own names, and the
+# vocabulary of the thing's home realm, named urn:resmud:judged:vocabulary.
+#
+# A closure keeps only core terms, so a word nothing explains would be dropped without a trace:
+# a grove thing that says forge:charge 9, which the forge calls a damage and the grove does not
+# define, would be judged as if it had said nothing. So a closure that meets one word here
+# answers that the realm cannot judge the thing (src/customs.rs), never an admission.
+#
+# - The words an atom uses: every property it says anything by, of any subject; every class it
+#   says anything is, by rdf:type or by a property that reaches it (rdfs:subPropertyOf*); and
+#   every word those lead to, by rdfs:subClassOf, rdfs:subPropertyOf, rdfs:domain and
+#   rdfs:range, because a word explained only by another realm's word stops short of core too.
+# - A word is explained when it is a word of RDF, RDFS or XML Schema's datatypes, or when a
+#   vocabulary makes it a class (rdfs:Class, or a subclass of something) or a property
+#   (rdf:Property, or a subproperty of something). A class with no name never is.
+# - Each use has a branch of its own, and a path is always one step or more: a path of no steps
+#   starts only from a subject or an object, so it would miss a word used only as a property.
+# - Only a vocabulary explains. The atom's own schema is still reasoned over, but it explains
+#   no word: a realm's vocabulary is sealed and an atom is not, so an atom could otherwise call
+#   forge:charge a comment.
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX rml:  <urn:resmud:term:name:>
+CONSTRUCT { <urn:resmud:judged:atom> rml:unexplained ?word } WHERE {
+  {
+    # a property the atom says something by
+    GRAPH <urn:resmud:judged:atom> { ?s ?word ?o }
+  }
+  UNION
+  {
+    # a class it says something is
+    GRAPH <urn:resmud:judged:atom> { ?s rdf:type ?word }
+  }
+  UNION
+  {
+    # a class it says something is, by a property that reaches rdf:type
+    GRAPH <urn:resmud:judged:atom> { ?s ?by ?word }
+    ?by rdfs:subPropertyOf+ rdf:type .
+  }
+  UNION
+  {
+    # what a property it uses leads to
+    GRAPH <urn:resmud:judged:atom> { ?s ?used ?o }
+    ?used (rdfs:subClassOf|rdfs:subPropertyOf|rdfs:domain|rdfs:range)+ ?word .
+  }
+  UNION
+  {
+    # what a class it uses leads to
+    GRAPH <urn:resmud:judged:atom> { ?s rdf:type ?used }
+    ?used (rdfs:subClassOf|rdfs:subPropertyOf|rdfs:domain|rdfs:range)+ ?word .
+  }
+  UNION
+  {
+    # what a class it uses, by a property that reaches rdf:type, leads to
+    GRAPH <urn:resmud:judged:atom> { ?s ?by ?used }
+    ?by rdfs:subPropertyOf+ rdf:type .
+    ?used (rdfs:subClassOf|rdfs:subPropertyOf|rdfs:domain|rdfs:range)+ ?word .
+  }
+  FILTER(!(isIRI(?word)
+           && (STRSTARTS(STR(?word), "http://www.w3.org/1999/02/22-rdf-syntax-ns#")
+               || STRSTARTS(STR(?word), "http://www.w3.org/2000/01/rdf-schema#")
+               || STRSTARTS(STR(?word), "http://www.w3.org/2001/XMLSchema#"))))
+  FILTER NOT EXISTS {
+    GRAPH ?vocabulary {
+      { ?word rdf:type rdfs:Class }
+      UNION { ?word rdf:type rdf:Property }
+      UNION { ?word rdfs:subClassOf ?wider }
+      UNION { ?word rdfs:subPropertyOf ?wider }
+    }
+    FILTER(isIRI(?word)
+           && ?vocabulary IN (<urn:resmud:vocabulary:id:core>,
+                              <urn:resmud:vocabulary:id:space>,
+                              <urn:resmud:judged:vocabulary>))
+  }
+}

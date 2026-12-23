@@ -13,8 +13,12 @@
 # own label and description at home, and the realm's words for what it is elsewhere. Only the
 # face the realm computes counts, and only its words in that face's own graph (D-18): the
 # thing's own atom is among the graphs too, and a face it names, or words of its own about the
-# realm's face, are never said. Whether it can be taken (`rm:Item`) is read from its own atom,
-# never from a face.
+# realm's face, are never said.
+#
+# What can be taken is what `take` picks up: any thing the room contains, by its name
+# (urn:resmud:thing:id:), whatever class its atom says it is. A thing may say what it is only in
+# its own realm's words (the forge's blaster is an energy lance, and never says rm:Item), so a
+# class asked for here would hide a thing that is there to take.
 PREFIX rm:   <https://iriref.org/resmud/core#>
 PREFIX rms:  <https://iriref.org/resmud/space#>
 PREFIX rml:  <urn:resmud:term:name:>
@@ -22,7 +26,8 @@ PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rms:contains ?item .
-    ?item a rm:Item ; rml:customs ?realm .
+    FILTER(STRSTARTS(STR(?item), "urn:resmud:thing:id:"))
+    ?item rml:customs ?realm .
     BIND(IRI(CONCAT(STR(?realm), ":face:thing:id:", STRAFTER(STR(?item), "urn:resmud:thing:id:")))
          AS ?face)
     GRAPH ?face {
@@ -36,7 +41,8 @@ SELECT ?line ?subject ?realm WHERE {
   {
     FILTER NOT EXISTS {
       ?subject rms:contains ?any .
-      ?any a rm:Item ; rml:customs ?realm .
+      FILTER(STRSTARTS(STR(?any), "urn:resmud:thing:id:"))
+      ?any rml:customs ?realm .
       BIND(IRI(CONCAT(STR(?realm), ":face:thing:id:", STRAFTER(STR(?any), "urn:resmud:thing:id:")))
            AS ?anyFace)
       GRAPH ?anyFace {

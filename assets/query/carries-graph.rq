@@ -5,6 +5,10 @@
 # it is said in that realm's words (D-02). Run over the carries atom alone, so an inventory
 # hangs from that atom, the atoms of the things in it and those things' customs and faces,
 # never from the world.
+#
+# The customs are read as the realm's listing of the thing (`…:listing:thing:id:{thing}`), which
+# says nothing for a thing that cannot be judged because of its own description, and such a
+# thing has no face either, so it is left out and the rest is still shown.
 PREFIX rm: <https://iriref.org/resmud/core#>
 SELECT ?line ?subject ?realm WHERE {
   { BIND(CONCAT(STR(?subject), ":carries") AS ?line) }
@@ -18,7 +22,7 @@ SELECT ?line ?subject ?realm WHERE {
   {
     ?subject rm:carries ?thing .
     FILTER(STRSTARTS(STR(?thing), "urn:resmud:thing:id:"))
-    BIND(CONCAT(STR(?realm), ":customs:thing:id:", STRAFTER(STR(?thing), "urn:resmud:thing:id:"))
+    BIND(CONCAT(STR(?realm), ":listing:thing:id:", STRAFTER(STR(?thing), "urn:resmud:thing:id:"))
          AS ?line)
   }
   UNION

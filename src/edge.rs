@@ -680,10 +680,13 @@ fn no_grant_to_play(bearing: &str, to: &str, crossing: bool) -> Error {
     } else {
         format!("going to the {to}")
     };
-    Error::Denied(format!(
-        "you may not go {bearing}: {move_} takes the grant to play, which this session does not \
-         hold"
-    ))
+    Error::Denied(
+        format!(
+            "you may not go {bearing}: {move_} takes the grant to play, which this session does \
+             not hold"
+        )
+        .into(),
+    )
 }
 
 /// Where one attempt of `go` takes the traveler, once the border (if there is one) let her

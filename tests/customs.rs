@@ -408,6 +408,15 @@ fn a_subclass_of_a_shapes_target_within_its_rules_is_written() {
         "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
          <urn:example:Weapon> rdfs:subClassOf rm:Item .\n",
     );
+    // The realm's vocabulary explains the class too: a thing described in a word only the shapes
+    // know is one its customs could not judge, so the verb would be refused for that. Written
+    // before the first request, so the kernel has read no other.
+    std::fs::write(
+        w.root().join("vocabulary.ttl"),
+        "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+         <urn:example:Weapon> rdfs:subClassOf <https://iriref.org/resmud/core#Item> .\n",
+    )
+    .unwrap();
     w.publish(
         "forge",
         &make(

@@ -136,6 +136,14 @@ fn forge_thing(base: &std::path::Path, key: &str, triples: &str) {
     );
 }
 
+/// Add `turtle` to realm `realm`'s own vocabulary.
+fn explain(base: &std::path::Path, realm: &str, turtle: &str) {
+    let words = base.join("realm").join(realm).join("vocabulary.ttl");
+    let mut vocabulary = std::fs::read_to_string(&words).unwrap();
+    vocabulary.push_str(&format!("\n{PREFIXES}{turtle}\n"));
+    std::fs::write(words, vocabulary).unwrap();
+}
+
 /// The forge and the grove, with `fill` writing the forge's extra things.
 fn forge_and_grove(fill: impl FnOnce(&std::path::Path)) -> Host {
     Host::prepared(&["forge", "grove"], fill).unwrap()
@@ -263,17 +271,21 @@ fn forge_and_first(fill: impl FnOnce(&std::path::Path)) -> Host {
 
 #[test]
 fn entailment_rdfs9_follows_a_type_said_through_a_subproperty_of_rdf_type() {
-    // CR-01 of the phase 4 review: the rod's own atom makes itself a subproperty of rdf:type
-    // and says it is a ranged weapon by that property alone. By RDFS it is a ranged weapon
-    // (rdfs7), so a weapon and an item (rdfs9), and the first realm refuses it as it refuses
-    // a thing that says `a rm:RangedWeapon` outright.
+    // CR-01 of the phase 4 review: the rod says it is a ranged weapon only by a word the forge
+    // makes a subproperty of rdf:type. By RDFS it is a ranged weapon (rdfs7), so a weapon and
+    // an item (rdfs9), and the first realm refuses it as it refuses a thing that says
+    // `a rm:RangedWeapon` outright.
     let host = forge_and_first(|base| {
+        explain(
+            base,
+            "forge",
+            "forge:kind a rdf:Property ; rdfs:subPropertyOf rdf:type .",
+        );
         forge_thing(
             base,
             "rod",
             "a rm:Item ; rdfs:label \"rod\" ; rm:description \"A rod.\" ;\n    \
-             rdfs:subPropertyOf <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ;\n    \
-             <urn:resmud:thing:id:rod> rm:RangedWeapon",
+             forge:kind rm:RangedWeapon",
         )
     });
     let rod = closure(&host, "first", "rod");
@@ -284,16 +296,19 @@ fn entailment_rdfs9_follows_a_type_said_through_a_subproperty_of_rdf_type() {
         refusals(&customs(&host, "first", "rod")),
         ["the rod is a weapon, and the first realm admits none"]
     );
-    // A word of the thing's own, made a subproperty of rdf:type through another, is followed
-    // the same way.
+    // A word made a subproperty of rdf:type through another is followed the same way.
     let host = forge_and_first(|base| {
+        explain(
+            base,
+            "forge",
+            "forge:kind rdfs:subPropertyOf forge:sort .\n\
+             forge:sort rdfs:subPropertyOf rdf:type .",
+        );
         forge_thing(
             base,
             "pike",
             "a rm:Item ; rdfs:label \"pike\" ; rm:description \"A pike.\" ;\n    \
-             <urn:example:kind> rm:MeleeWeapon .\n\n\
-             <urn:example:kind> rdfs:subPropertyOf <urn:example:sort> .\n\
-             <urn:example:sort> rdfs:subPropertyOf <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>",
+             forge:kind rm:MeleeWeapon",
         )
     });
     let pike = closure(&host, "first", "pike");
@@ -302,6 +317,35 @@ fn entailment_rdfs9_follows_a_type_said_through_a_subproperty_of_rdf_type() {
         refusals(&customs(&host, "first", "pike")),
         ["the pike is a weapon, and the first realm admits none"]
     );
+    // When only the thing's own atom explains the word, as the review's rod did (it made
+    // itself the property), no realm takes the atom's word for it: none can judge the thing.
+    for (key, triples) in [
+        (
+            "rod",
+            "a rm:Item ; rdfs:label \"rod\" ; rm:description \"A rod.\" ;\n    \
+             rdfs:subPropertyOf <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ;\n    \
+             <urn:resmud:thing:id:rod> rm:RangedWeapon",
+        ),
+        (
+            "pike",
+            "a rm:Item ; rdfs:label \"pike\" ; rm:description \"A pike.\" ;\n    \
+             <urn:example:kind> rm:MeleeWeapon .\n\n\
+             <urn:example:kind> rdfs:subPropertyOf <urn:example:sort> .\n\
+             <urn:example:sort> rdfs:subPropertyOf <http://www.w3.org/1999/02/22-rdf-syntax-ns#type>",
+        ),
+    ] {
+        let host = forge_and_first(|base| forge_thing(base, key, triples));
+        let refused = host.play(&format!(
+            "source urn:resmud:realm:id:first:customs:thing:id:{key}"
+        ));
+        assert_eq!(
+            said(&refused),
+            format!(
+                "The first realm cannot judge the {key}: it is described in words the {key}'s \
+                 own realm does not explain."
+            )
+        );
+    }
 }
 
 #[test]
@@ -343,9 +387,133 @@ fn customs_closed_for_schema_the_four_rules_cannot_follow() {
     }
 }
 
+/// Turtle's prefixes for a thing's atom in these tests.
+const PREFIXES: &str = "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+     @prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .\n\
+     @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+     @prefix forge: <urn:resmud:realm:id:forge:term:name:> .\n\
+     @prefix grove: <urn:resmud:realm:id:grove:term:name:> .\n\n";
+
+/// All three realms, with a grove thing, the relic, whose atom also says `body`, and
+/// `vocabulary` added to the grove's own.
+fn grove_relic(body: &str, vocabulary: &str) -> Host {
+    Host::prepared(&["forge", "grove", "first"], |base| {
+        std::fs::create_dir_all(base.join("realm/grove/thing")).unwrap();
+        add(
+            base,
+            "grove",
+            "thing/relic.ttl",
+            &format!(
+                "{PREFIXES}<urn:resmud:thing:id:relic> a rm:Item ; rdfs:label \"relic\" ;\n    \
+                 rm:description \"A relic.\" .\n{body}\n"
+            ),
+            "urn:resmud:thing:id:relic",
+        );
+        explain(base, "grove", vocabulary);
+    })
+    .unwrap()
+}
+
+/// Every realm answers that it cannot judge the relic, in the words a player reads.
+fn nobody_can_judge(host: &Host, case: &str) {
+    for (realm, who) in [("first", "The first realm"), ("grove", "The grove")] {
+        let refused = host.play(&format!(
+            "source urn:resmud:realm:id:{realm}:customs:thing:id:relic"
+        ));
+        assert!(
+            matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+            "{case}: {refused:?}"
+        );
+        assert_eq!(
+            said(&refused),
+            format!(
+                "{who} cannot judge the relic: it is described in words the relic's own realm \
+                 does not explain."
+            ),
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn customs_closed_for_a_word_the_things_own_realm_does_not_explain() {
+    // Each says the relic is a weapon, or hides that it may be, in a word that neither core,
+    // space nor the grove defines. The forge does define forge:charge (a damage) and
+    // forge:EnergyLance (a ranged weapon), but a grove thing is read by the grove's words, so
+    // the first realm used to drop them unread and admit it.
+    for body in [
+        "<urn:resmud:thing:id:relic> forge:charge 9 .",
+        "<urn:resmud:thing:id:relic> a forge:EnergyLance .",
+        // A misspelled core word, and a class with no name.
+        "<urn:resmud:thing:id:relic> rm:damgae 9 .",
+        "<urn:resmud:thing:id:relic> a [ rdfs:label \"weapon\" ] .",
+        // Said of the relic by another subject in its atom.
+        "<urn:resmud:character:id:alice> forge:brandishes <urn:resmud:thing:id:relic> .",
+        // The atom explains the word itself, harmlessly: an atom is not a vocabulary.
+        "<urn:resmud:thing:id:relic> forge:charge 9 .\n\
+         forge:charge a rdf:Property ; rdfs:subPropertyOf rdfs:comment .",
+        // The atom hangs a word of the forge's above a core class it uses.
+        "rm:Item rdfs:subClassOf forge:EnergyLance .",
+    ] {
+        nobody_can_judge(&grove_relic(body, ""), body);
+    }
+}
+
+#[test]
+fn customs_closed_for_a_realms_word_that_leads_to_one_nothing_explains() {
+    // The grove defines the word the relic uses, but by a word of the forge's it does not
+    // define, so the reasoning stops short of core.
+    for (body, vocabulary) in [
+        (
+            "<urn:resmud:thing:id:relic> a grove:Lance .",
+            "grove:Lance a rdfs:Class ; rdfs:subClassOf forge:EnergyLance .",
+        ),
+        (
+            "<urn:resmud:thing:id:relic> grove:glow 9 .",
+            "grove:glow a rdf:Property ; rdfs:subPropertyOf forge:charge .",
+        ),
+        (
+            "<urn:resmud:thing:id:relic> grove:glow 9 .",
+            "grove:glow a rdf:Property ; rdfs:domain forge:EnergyLance .",
+        ),
+        (
+            "<urn:resmud:character:id:alice> grove:lifts <urn:resmud:thing:id:relic> .",
+            "grove:lifts a rdf:Property ; rdfs:range forge:EnergyLance .",
+        ),
+        (
+            "<urn:resmud:thing:id:relic> grove:kind forge:EnergyLance .",
+            "grove:kind a rdf:Property ; rdfs:subPropertyOf rdf:type .",
+        ),
+    ] {
+        nobody_can_judge(&grove_relic(body, vocabulary), vocabulary);
+    }
+}
+
+#[test]
+fn customs_judge_a_thing_whose_every_word_its_realm_explains() {
+    // Harmless words the grove defines are read and admitted, though they reach no core term.
+    let host = grove_relic(
+        "<urn:resmud:thing:id:relic> a grove:Keepsake ; grove:age 9 ; rdfs:comment \"old\" .",
+        "grove:Keepsake a rdfs:Class ; rdfs:subClassOf rm:Item .\n\
+         grove:age a rdf:Property .",
+    );
+    assert!(refusals(&customs(&host, "first", "relic")).is_empty());
+    // And a word that leads to core is judged by where it leads.
+    let host = grove_relic(
+        "<urn:resmud:thing:id:relic> grove:glow 9 .",
+        "grove:glow a rdf:Property ; rdfs:subPropertyOf rm:damage .",
+    );
+    assert_eq!(
+        refusals(&customs(&host, "first", "relic")),
+        ["the relic is a weapon, and the first realm admits none"]
+    );
+}
+
 #[test]
 fn the_closure_holds_only_core_triples_about_the_thing() {
+    // The forge defines forge:heat, which reaches no core term, so the closure drops it.
     let host = forge_and_grove(|base| {
+        explain(base, "forge", "forge:heat a rdf:Property .");
         forge_thing(
             base,
             "kettle",

@@ -67,6 +67,7 @@ Names follow `smallest-playable.md`: singular, the type first, partitioned by a 
 | home realm | `urn:resmud:thing:id:{thing}:realm` | composition | the realm whose directory holds the thing's atom. Answered from `world.txt`, which becomes one list per realm |
 | closure | `urn:resmud:realm:id:{realm}:closure:thing:id:{thing}` | composition | the realm's entailment run over the thing's atom, core and the thing's home vocabulary, **projected to core terms**. This is the hub. In this build all three realms point at RDFS's four rules, so a thing's closure is the same in each, and customs always reads the closure in the realm doing customs, so a realm with weaker reasoning cannot carry a thing past a stronger realm's customs. The realm key in this name is Matt's proposal, built here, following decision 3 (per-realm entailment makes a thing's closure depend on the realm asking), not part of what Brian decided |
 | customs | `urn:resmud:realm:id:{realm}:customs:thing:id:{thing}` | composition | the realm's shapes run over the thing's closure in that realm, alone (the confined corridor the verb runner already uses). Answers admitted or refused, with the shape's message |
+| listing | `urn:resmud:realm:id:{realm}:listing:thing:id:{thing}` | endpoint (code: no composition catches a refusal) | what a room's text and an inventory read of each thing: the customs answer, or nothing when the thing's own description stops the realm from judging it, so that thing is left out and the rest is shown. A realm whose rules or reasoning cannot be read is still an error, never an empty room |
 | face | `urn:resmud:realm:id:{realm}:face:thing:id:{thing}` | **transreption** | the thing's closure presented in the realm: the joining portal's correspondence if it names the thing's class, else the realm's default face for its core class, else the thing as it is. Golden-threaded from the thing's atom, the portal and the realm face |
 | character | `urn:resmud:character:id:{character}` | **atom** (`character/{character}.ttl`, beside `realm/`) | the character's own atom, in no realm's directory (decision 1). `go` writes it and nothing else, and a character a verb creates (resmud#61) is written here too |
 | carries | `urn:resmud:character:id:{character}:carries` | **atom** (`carries/{character}.ttl`, beside `realm/`) | what the character holds, one triple per thing (resmud#52), outside every realm with the character (decision 1). The things it names keep their home realm. The directory is Matt's proposal, built here, not part of Brian's decision: decision 1 puts this atom outside every realm, and this row says where. It keeps its own kind's directory, `carries/`, not a path under `character/`, because `WRITABLE_KINDS` (`src/lib.rs`) names each writable kind after the directory its files live in |
@@ -75,11 +76,11 @@ Names follow `smallest-playable.md`: singular, the type first, partitioned by a 
 | room text | `urn:resmud:view:room:id:{room}` | composition | changes the same way: every thing in the room is shown by its face in the room's realm |
 | go | `urn:resmud:verb:name:go` | **Sink edge** (code) | gains the border: when an exit's `rms:leadsTo` is a room in another realm, it checks the joining portal is accepted by both realms, runs the traveler's own customs, and then writes **one** atom, the character's, as today. Its answer names what stayed behind |
 
-The map lists sixteen names. Two sealed atoms gain data: the realm's (`rml:accepts`,
+The map lists seventeen names. Two sealed atoms gain data: the realm's (`rml:accepts`,
 `rml:entailment`) and its shapes (its customs). Three are new data (entailment, realm face,
 portal), and a fourth, the portal's correspondence, lives inside the portal's atom and is v2 (see
-[Done means](#done-means)). Seven are new or changed rules over other names (home realm, closure,
-customs, face, place, inventory and room text); the closure's name now carries the realm, and the
+[Done means](#done-means)). Eight are new or changed rules over other names (home realm, closure,
+customs, listing, face, place, inventory and room text); the closure's name now carries the realm, and the
 home realm is answered from one world list per realm. Two atoms, the character's and what it
 carries, move out of every realm with their names unchanged: neither name names a realm today, so
 only the files move. One edge changes (`go`). No new edge; which of the rest are code, and why, is
@@ -156,6 +157,8 @@ always there, and a portal can only be more specific within the destination's ow
     serves is read into a thing's closure, and only an invocation can confine its sub-requests.
     Customs also joins two stored queries (`unsupported`, then `validate`), which one stored
     query cannot run.
+  - **listing** (`src/customs.rs`): it catches a refusal, the customs' own, for a thing whose
+    description is what stops the realm, and no composition catches one.
   - **face** (`src/sight.rs`): whether the realm's face atom is read at all depends on an answer,
     the thing's home realm; its query takes the thing only as bindings, which no named request
     can build; and only an invocation can confine it to the three graphs it may read.
@@ -262,6 +265,38 @@ Decided by Brian on 2026-11-05, and built in this build.
    RDFS's four rules as a stored CONSTRUCT, with property paths such as `rdfs:subClassOf*` for
    chains, run in the confined corridor (`assets/query/entailment.rq`; each realm's atom names
    it with `rml:entailment`). `ikigai-reason` (OWL 2 RL; `urn:reason:closure` and
+   `urn:reason:inferred`, as Brian named it) is an alternative a later realm can choose. The thin
+   OWL slice from the notes stays its own thread: which OWL constructs, and whether that becomes a
+   crate, is not decided here.
+
+## Decided (2026-11-05)
+
+Decided by Brian on 2026-11-05; not built yet.
+
+1. **Where a traveler's atom lives.** A character's atom lives outside every realm, in
+   `character/` beside `realm/`. The atom of what it carries lives outside every realm too, because
+   exit needs both. Things keep their home realm. Until this is built, both are inside the first realm, at
+   `realm/first/character/alice.ttl` and `realm/first/carries/alice.ttl` (the second since
+   resmud#52). Where the carries atom's directory goes is Matt's proposal, in the resource map's
+   `carries` row, not part of this decision. The reason is the exit rule: a traveler is the one
+   thing whose home is the crossing, and exit ("fork the realm and leave with your layer and
+   characters") is always available. If a character belonged to a realm, leaving would need the
+   realm to let it go; if it belongs to none, exit is only a change of place, and no realm can hold
+   a character hostage.
+
+   A consequence to build, not a new decision: atoms outside every realm need a write scope outside
+   the realm. Today a player's file-system write grant is scoped under the realm's directory
+   (`Realm::fs_scope`, granted in `player()`), so building decision 1 must also give the player a
+   write scope on the character's atoms beside `realm/`.
+2. **Traveler refused: Conflict or Denied.** A traveler refused for what they are or carry is
+   **Conflict**: the destination's shapes say no, not the caller's capability. A refusal because of
+   who is asking, a missing credential or standing, is **Denied**, naming the missing grant and
+   never the traveler. See the two rows in [Refusals](#refusals). Denied would read as "you lack a
+   grant", which is wrong for a golem that simply is a weapon.
+3. **The reasoner.** Entailment is a named per-realm resource each realm points at
+   (`urn:resmud:realm:id:{realm}:entailment`), not one global reasoner. The first realm ships
+   RDFS's four rules as a stored CONSTRUCT, with property paths such as `rdfs:subClassOf*` for
+   chains, run in the confined corridor. `ikigai-reason` (OWL 2 RL; `urn:reason:closure` and
    `urn:reason:inferred`, as Brian named it) is an alternative a later realm can choose. The thin
    OWL slice from the notes stays its own thread: which OWL constructs, and whether that becomes a
    crate, is not decided here.

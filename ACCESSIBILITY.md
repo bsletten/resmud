@@ -195,8 +195,15 @@ What the build now holds, and how:
   as a property of its own made a kind of subclass, which could hide that it is a weapon
   (`The first realm cannot judge the stick: it is described in words its way to reason cannot
   follow.`; `customs_closed_for_schema_the_four_rules_cannot_follow`); a thing that says what it
-  is through its own word for "is a" is followed, and refused as a weapon when it is one
-  (`entailment_rdfs9_follows_a_type_said_through_a_subproperty_of_rdf_type`).
+  is through its realm's own word for "is a" is followed, and refused as a weapon when it is one
+  (`entailment_rdfs9_follows_a_type_said_through_a_subproperty_of_rdf_type`). It also includes a
+  thing described in a word that neither the core vocabularies nor its own realm's vocabulary
+  explains, such as a grove thing that uses the forge's word for damage, which used to be dropped
+  unread and the thing admitted (`The first realm cannot judge the relic: it is described in words
+  the relic's own realm does not explain.`;
+  `customs_closed_for_a_word_the_things_own_realm_does_not_explain`,
+  `customs_closed_for_a_realms_word_that_leads_to_one_nothing_explains`). The sentence does not
+  name the word.
 - **A thing a realm refuses is not there in it, and is there again where it is admitted.**
   Crossing into a realm whose customs refuse a thing she carries is not refused: the thing stays
   behind, she is told so in a sentence, and nothing but her own character atom is written. In
@@ -214,14 +221,18 @@ What the build now holds, and how:
   behind, and says to try again only when that can help
   (`a_carried_thing_no_realm_can_judge_is_named_and_never_tried_again`); a host of several realms
   does not open while a realm holds a thing no world list names, which no realm could judge; in a
-  realm that admits her already, a look at its name and a drop treat such a thing as not there,
-  and the look and the inventory, which list what the realm says of each thing, are refused
-  whole (`Something went wrong in the realm: try again, and if it keeps happening, tell the
-  realm's operator.`) rather than shown without its word. A realm that cannot judge HER stops
+  realm that admits her already, a thing whose own description stops the realm from judging it is
+  not there: the look and the inventory leave it out and say everything else, and a look at its
+  name, a take and a drop refuse it as a thing that is not there
+  (`a_thing_the_realm_cannot_judge_is_left_out_and_the_rest_is_shown`). When it is the realm's own
+  rules or reasoning that cannot be read, so that nothing in it could be judged, the look and the
+  inventory are refused whole (`Something went wrong in the realm: try again, and if it keeps
+  happening, tell the realm's operator.`) rather than shown as empty
+  (`a_crossing_whose_customs_cannot_be_judged_is_refused`). A realm that cannot judge HER stops
   her where she stands, in words that say so (`You cannot act in the garden: the first realm
   cannot judge what you are.`; `a_crossing_whose_customs_cannot_be_judged_is_refused`), except
   that she may still leave (`You go east, to the glade.`). In a world of one realm every look,
-  inventory, take and drop reads as before.
+  inventory, take and drop of a thing its realm can judge reads as before.
 - **In a world of more than one realm, a character the realm she stands in refuses cannot act
   there, but she can always leave** (D-17, D-19). A border judges a traveler when she crosses,
   and the realm she stands in judges her before anything she does but `go`, however she came to
@@ -245,6 +256,16 @@ What the build now holds, and how:
   same words (`The realm's rules refuse the verb forge: the sword is a weapon, and the first realm
   admits none.`; `a_verb_cannot_make_a_declared_weapon_in_the_first_realm`). What this does not
   cover is said under Known limitations.
+- **A verb cannot make a thing its realm could not judge.** A verb that would leave a thing
+  described in a word nothing in its realm explains is refused before anything is written, in a
+  sentence that names the thing and not the word (`The verb shine does not run, because the realm
+  could not judge the gem it would leave: it is described in words the gem's own realm does not
+  explain.`; `tests/refusal.rs`,
+  `a_verb_that_describes_a_thing_in_a_word_its_realm_does_not_explain_is_refused`). So is a verb
+  that would leave a character no realm could judge, who could act in no world of several realms
+  (`The verb hire does not run, because the realm could not judge the character bob it would
+  leave: it is described in words the core vocabulary does not explain.`;
+  `a_verb_that_describes_a_character_in_a_word_core_does_not_explain_is_refused`).
 - **In a world of more than one realm, a verb a player wrote is refused in one sentence.** Running
   it, publishing it and reading its source are each refused before anything is read or written:
   `Verbs a player wrote do not run in a world of more than one realm yet, so the verb polish does
@@ -383,3 +404,8 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-04 | Travel between realms: a portal joins two realms, and `go` across it runs the border, each refusal one plain sentence, the grant to play named in its Denied. A thing the destination's customs refuse stays behind (`You go west, to the garden. The blaster stays behind in the grove.`): not shown, taken or dropped in that realm, and there again where it is admitted; a thing customs cannot judge refuses the crossing in words. A take that finishes against a place she has left is said above. |
 | 2026-12-04 | A traveler is judged at a border for what it is, never who: a war golem that only says it does damage is refused at the garden in the realm's own words (`You cannot go west: the war golem is a weapon, and the first realm admits none.`). Each realm shows a thing from elsewhere by its own default face, with a label and a text description, or as it is; what stays behind is said by the word the player saw in the realm she leaves (`The wand stays behind in the grove.`), and the limitation that it was said by the thing's own label is gone. A face renames a thing while the words still take its own name: said above. |
 | 2026-12-05 | In a world of more than one realm, a character the realm she stands in refuses can always leave: `go` is never refused where she stands, only at the border of the realm she goes into, in that realm's own words. Everything else she might do there is refused in one sentence (`You cannot act in the garden: the war golem is a weapon, and the first realm admits none.`). |
+| 2026-12-22 | A verb that would leave a thing its realm could not judge is refused before anything is written: `The verb shine does not run, because the realm could not judge the gem it would leave: it is described in words the gem's own realm does not explain.` |
+| 2026-12-22 | A realm's customs no longer admit a thing described in a word its own realm does not explain: they say they cannot judge it (`The first realm cannot judge the relic: it is described in words the relic's own realm does not explain.`). |
+| 2026-12-22 | A room's text lists every thing `take` can pick up there, whatever its file says it is: a dropped blaster, which calls itself only an energy lance, was missing from the room (`Nothing here can be taken.`) while `take blaster` still worked (`tests/holding.rs`, `a_dropped_thing_is_in_the_rooms_text_whatever_its_atom_calls_it`). |
+| 2026-12-22 | A thing its realm cannot judge, because of a word in its own description, is left out of the look and the inventory, which say everything else; before, travel's customs would have refused the whole look over it (`tests/travel.rs`, `a_thing_the_realm_cannot_judge_is_left_out_and_the_rest_is_shown`). |
+| 2026-12-23 | A verb that would leave a character no realm could judge is refused before anything is written, as one that would leave such a thing is; and a thing its realm cannot judge has no face there, so it is still left out of the look and the inventory without hiding the rest. |

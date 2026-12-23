@@ -692,6 +692,10 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         template("urn:resmud:realm:id:{realm}:face:thing:id:{thing}"),
         sight::face(keys.clone()),
     );
+    realm_names = realm_names.bind(
+        template("urn:resmud:realm:id:{realm}:listing:thing:id:{thing}"),
+        customs::listing(keys.clone()),
+    );
     for kind in customs::JUDGED {
         realm_names = realm_names
             .bind(
