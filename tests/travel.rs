@@ -1166,6 +1166,67 @@ fn two_crossings_at_once(things: &[&str], lines: [(&str, &str, &str); 2]) {
     }
 }
 
+/// A take and her own crossing at once: the blaster lies in the glade, and alice sends `take
+/// blaster` and `go west` together. The garden refuses the blaster, so a take that comes first
+/// is said at the border ("The wand stays behind"), and one that comes after her crossing finds
+/// no blaster where she is. What never happens is the take finishing against the glade once she
+/// has left it: both answering success and the crossing saying nothing of the blaster.
+#[test]
+fn a_take_and_a_crossing_at_once_are_one_after_the_other() {
+    use futures::executor::block_on;
+    let take = "sink urn:resmud:verb:name:take blaster";
+    let go = "sink urn:resmud:verb:name:go west";
+    let mut took = 0;
+    for round in 0..12u64 {
+        let h = Host::traveling("glade", &["blaster"], |_| {});
+        h.play("sink urn:resmud:verb:name:drop blaster").unwrap();
+        let alice = h.alice();
+        let barrier = std::sync::Barrier::new(2);
+        let send = |line: &str, wait: u64| {
+            barrier.wait();
+            std::thread::sleep(std::time::Duration::from_millis(wait));
+            block_on(
+                h.kernel
+                    .issue_in(repl(line), &alice, resmud::corridor("alice")),
+            )
+            .map(|rep| String::from_utf8(rep.bytes).unwrap())
+        };
+        // The take waits longer each round, so it begins before, during and after the crossing
+        // (which takes some 200 ms here), and in the last two rounds the crossing waits for it.
+        let waits = if round < 10 { (30 * round, 0) } else { (0, 60) };
+        let (taken, gone) = std::thread::scope(|s| {
+            let taken = s.spawn(|| send(take, waits.0));
+            let gone = s.spawn(|| send(go, waits.1));
+            (taken.join().unwrap(), gone.join().unwrap())
+        });
+        let report = format!("round {round}: {taken:?}, {gone:?}");
+        let gone = gone.expect("the way west is open");
+        let carried = h
+            .file("carries/alice.ttl")
+            .contains("urn:resmud:thing:id:blaster");
+        assert_eq!(taken.is_ok(), carried, "{report}");
+        if taken.is_ok() {
+            took += 1;
+            assert_eq!(
+                gone, "You go west, to the garden. The wand stays behind in the grove.",
+                "{report}"
+            );
+        } else {
+            assert_eq!(gone, "You go west, to the garden.", "{report}");
+            assert_eq!(
+                said(&taken),
+                "The blaster is not here: look to see what is in the garden.",
+                "{report}"
+            );
+        }
+    }
+    // Both orders were reached.
+    assert!(
+        (1..12).contains(&took),
+        "the take came first in {took} of 12 rounds"
+    );
+}
+
 /// Two crossings by one traveler at once, carrying the lamp: [`two_crossings_at_once`].
 #[test]
 fn two_crossings_by_one_traveler_at_once_never_skip_a_border() {

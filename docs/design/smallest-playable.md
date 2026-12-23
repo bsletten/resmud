@@ -254,9 +254,8 @@ Building it showed the first design was wrong, or silent, in these places:
   that places one thing with two holders is refused the same way ("The verb scatter would put the
   pebble in two places, so it does not run."), even a thing the plan creates. Placing a thing
   where it already is runs, and a thing the same plan creates and places once is held nowhere yet
-  (`tests/holding.rs`). The check reads before the runner writes, so it does not stop two verbs
-  run at the same moment: see [Open decision: one claim per
-  thing](#open-decision-one-claim-per-thing). The runner writes a created thing
+  (`tests/holding.rs`). The check and the write are one step because the runner takes its turn with
+  the moves: see [Decided: one move at a time](#decided-one-move-at-a-time). The runner writes a created thing
   before the atom that places it, so a failure between them leaves a thing nowhere, never a room
   listing a thing that does not exist (`tests/play.rs`,
   `a_verb_can_create_a_thing_and_place_it_here`).
@@ -503,15 +502,12 @@ transaction. So:
   in that moment sees it twice. A version read from a cache that another process's write made
   stale (two kernels on one realm directory, which the design does not do) fails every `if-match`
   and refuses the move after four attempts, rather than writing over that process's change.
-  Two verbs placing the same unheld thing at the same moment can both land, one in each place,
-  because the runner's `held` check and its write are not one step; a verb racing a move has the
-  same window. Two opposite moves of a thing already listed in two places have one too: a take
-  and a drop sent at once can each mend, and together leave the thing in no atom
-  (bsletten/resmud#24). Both are the same [open decision](#open-decision-one-claim-per-thing). Each judgment
+  Two moves, or a move and a verb, never run at once in one world, so none of them meets another
+  halfway: see [Decided: one move at a time](#decided-one-move-at-a-time). Each judgment
   also trusts that an atom's composition, read after its version, is no older than that version;
   one older would pass the `if-match` with content built from before it. That is read from
   `ikigai-fs`'s docs and not reproduced.
-  A store with transactions (`ikigai-store`, once it is on core 0.3) would make the move one write.
+  A store with transactions (`ikigai-store`) would make the move one write.
 - **Creating an atom is create-only.** Every write that creates a file, by a move or by the
   verb runner, carries `if-none-match=*`, which `ikigai-fs` 0.4.2 honors: the file is written
   only if none is there, and another writer's file created first is answered as Conflict, with
@@ -521,60 +517,47 @@ transaction. So:
   character with no holding atom, and a verb's new thing, room or contents atom, went
   unconditioned, and a file created between the read and the write was replaced.
 
-## Open decision: one claim per thing
+## Decided: one move at a time
 
-**Open, for Brian (phase 3 review, CR-02).** A thing is in one place only as far as the writes
-that place it can be ordered, and today they cannot all be. The moves are ordered by `if-match`
-on the two atoms they write, and a lost race gives back what it put. A verb is checked by the
-`held` query and then written, and the check and the write are not one step: two verbs run at
-the same moment each read the other's atom before the other writes it, both pass, and both
-write, one placing the pebble in the kitchen and one in the garden. A review probe did this in
-30 rounds of 30. A verb racing a move has the same window, read from the code and not
-reproduced. EXIT-03 ("a thing can never be held twice") is partial until this is decided.
+**Decided by Brian on 2026-12-23 (bsletten/resmud#24; phase 3 review, CR-02), and built.** In one
+world, `go`, `take`, `drop` and the verb runner take turns: each waits for the world's one turn and
+holds it from its first read of the world to its last write (`edge::Turn`). What a move judged is
+still so when it writes, and two of them always come out as one after the other.
 
-**More evidence: a take and a drop at once (bsletten/resmud#24).** The moves have a window of
-their own once a thing is listed in two places, and it loses the thing rather than doubling it.
-After a take stops halfway, alice carries the lamp and the kitchen still lists it. If she then
-sends `take lamp` and `drop lamp` at the same moment, each move reads the lamp already where it
-is going, so each takes the path that mends a move that stopped halfway: it takes the lamp out
-of where it was, and where it was is where the other move means to leave it. Both answer
-success, and no atom lists the lamp. The phase 3 verification probe did this in 24 rounds of
-24 with the mend rule above and in 23 of 24 on main before it, so it is older than that rule;
-run one after the other, the two moves leave the lamp in the kitchen. Each write is current against its own file,
-so `if-match` cannot see it, for the same reason it cannot see two verbs. Under the claim
-proposed below, the two moves would rewrite one file, the lamp's claim, and one of them would
-lose that write before it took the lamp out of anything. It is logged as an issue rather than
-fixed on its own, since what closes it is this decision.
+**Why `if-match` on one file could not do it.** `ikigai-fs` compares a Sink's `if-match` with the
+one file it writes, under a lock on that file's directory. A placement writes a file, and the one
+it races writes another, so each compare passes against a file the other never touched. Writing,
+then checking again and giving back, narrows the window without closing it. Four races came of
+that, each reproduced before the turn and none seen with it (`tests/move.rs`, `tests/travel.rs`):
 
-**More evidence: a take during her own crossing.** A `take` reads where she is, then moves the
-thing; if her own `go` lands between the two, the take can finish against a room she has left,
-and the thing ends up in what she carries in the realm she walked into. Nothing gets past customs
-that way, since what she carries is judged again where she is, but it is the same family: a move
-that cannot see another move's write to a different atom (her character atom). Under the claim,
-the take would still win or lose on the thing's one file; seeing her place change would take the
-character atom's version in the same judgment. Recorded, not built around (ACCESSIBILITY.md,
-Known limitations).
+| at once | before | now |
+|---|---|---|
+| a take and a drop of a thing listed in two places (`a_take_and_a_drop_at_once_of_a_thing_in_two_places_leave_it_in_one`) | both answered success and the thing was in no atom | it is in one place |
+| two verbs placing one thing (`two_verbs_placing_one_thing_at_once_place_it_once`) | it was placed twice | the second is refused: the thing is already somewhere else |
+| two verbs creating things (`two_verbs_creating_things_at_once_are_both_in_the_worlds_list`) | one could fail on the world's list, which is written with no `if-match` | both run, and the list names both |
+| a take and the taker's own crossing (`a_take_and_a_crossing_at_once_are_one_after_the_other`) | the take could finish against the room she had left, with nothing said at the border | the take comes first and the border judges the thing, or she has left and it is not there |
 
-**Why `if-match` on one file cannot close it.** `ikigai-fs` compares a Sink's `if-match` with the
-one file it writes, under a lock on that file's directory. The two placements write two
-different files (`content/kitchen.ttl`, `content/garden.ttl`), so each compare passes against a
-file the other never touched. No write here names both files, and there is no transaction over
-two. Writing, then checking again and giving back (the moves' pattern) narrows the window
-without closing it: between a verb's write and its give-back the thing is listed twice, a move in
-that moment can carry the second copy off where the give-back no longer finds it, and two verbs
-that each see the other both give back, so neither runs.
+**What it does not do.**
 
-**Proposed (not built): a claim atom per thing**, `urn:resmud:thing:id:{thing}:holder`, the file
-`holder/{thing}.ttl`, saying which atom of where things are holds the thing. Every placement,
-by a move or a verb, first wins the claim: it reads the claim's version and rewrites it with
-`if-match` (or creates it with `if-none-match=*` for a thing no one has claimed), and only then
-writes the holding atom. Two placements of one thing then write ONE file, so exactly one wins
-and the other is refused as Conflict before it places anything. A move would rewrite the claim
-from its source to its destination the same way. The costs: every move and every placing verb
-writes one more atom; the claim and the holding atom can disagree after a failure between their
-writes, so one of them has to be named the truth and the other repaired from it; and a realm
-written by hand needs its claims made once. The decision is whether to build it, or to accept the
-window until a store with transactions (`ikigai-store` on core 0.3) makes a placement one write.
+- It is one kernel's. Two kernels, or two processes, on one realm directory are not ordered by it,
+  and this design does not run two. The `if-match` on every write stays, for a writer outside the turn.
+- It does not make a move's two writes one. A take that stops between them still leaves the thing
+  in two places and says which move puts it right.
+- Moves in one world wait for each other. Reads do not wait. Measured once on a release build with
+  the sample realm: one player's `go` took 9 ms and a take or a drop 17 ms (medians), with the turn
+  or without it; with eight players walking at once the median `go` was 18 ms with it and 28 ms
+  without, since moves that never meet never read again. No world with more players was measured.
+
+**Declined: a claim atom per thing**, `urn:resmud:thing:id:{thing}:holder`, naming the atom that
+holds the thing, which every placement would first rewrite with `if-match`. It would order two
+processes, but every placement writes one more atom, a realm written by hand needs its claims made
+once, and the claim and the holding atom can disagree after a failure. Winning a claim also does
+not keep the next move from winning it before the first has written: in a prototype that read the
+claim just before it wrote, a take and a drop still lost the thing in 23 rounds of 24, and in one
+that read it as the move began, in none of 80.
+
+**Later: a store with transactions.** `ikigai-store` would make a move one write, so it could not
+stop halfway, and is still where this goes if a realm outgrows files.
 
 ## Decided: option 1, a contents atom per room
 
