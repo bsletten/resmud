@@ -72,7 +72,7 @@ fn a_failure_between_the_two_writes_leaves_the_thing_in_both_places_and_says_so(
 fn a_destination_that_cannot_be_written_moves_nothing() {
     let w = World::new();
     // Less writing what characters carry: the FIRST write fails, so nothing was written.
-    let carried = w.realm.fs_scope("write", "carries");
+    let carried = w.realm.base_scope("write", "carries");
     let cap = Capability::scoped(
         w.alice()
             .scopes()
@@ -97,7 +97,7 @@ fn two_players_taking_one_thing_at_once_leave_exactly_one_holding_it() {
     let w = World::new();
     // A second player, bob, in the kitchen with alice.
     std::fs::write(
-        w.root().join("character/bob.ttl"),
+        w.path("character/bob.ttl"),
         "@prefix rm: <https://iriref.org/resmud/core#> .\n\
          @prefix rms: <https://iriref.org/resmud/space#> .\n\
          @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
@@ -107,7 +107,7 @@ fn two_players_taking_one_thing_at_once_leave_exactly_one_holding_it() {
     )
     .unwrap();
     std::fs::write(
-        w.root().join("carries/bob.ttl"),
+        w.path("carries/bob.ttl"),
         "@prefix rm: <https://iriref.org/resmud/core#> .\n",
     )
     .unwrap();
@@ -176,7 +176,7 @@ fn two_players_taking_one_thing_at_once_leave_exactly_one_holding_it() {
 /// Write a character `who` into the kitchen with nothing carried, as the race above writes bob.
 fn cook(w: &World, who: &str) {
     std::fs::write(
-        w.root().join(format!("character/{who}.ttl")),
+        w.path(&format!("character/{who}.ttl")),
         format!(
             "@prefix rm: <https://iriref.org/resmud/core#> .\n\
              @prefix rms: <https://iriref.org/resmud/space#> .\n\
@@ -188,7 +188,7 @@ fn cook(w: &World, who: &str) {
     )
     .unwrap();
     std::fs::write(
-        w.root().join(format!("carries/{who}.ttl")),
+        w.path(&format!("carries/{who}.ttl")),
         "@prefix rm: <https://iriref.org/resmud/core#> .\n",
     )
     .unwrap();

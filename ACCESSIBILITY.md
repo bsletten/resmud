@@ -50,7 +50,8 @@ emits, as `text/plain; charset=utf-8`:
   it, and says `You see no lamp here.` otherwise, as `look` does. The example's one greeting
   line says which words to start with.
 
-The words come from the realm's own files (`realm/first/`) and from the stored queries that phrase
+The words come from the realm's own files (`realm/first/`), its characters' (`character/` and
+`carries/`, beside `realm/`), and from the stored queries that phrase
 them (`assets/query/`), so changing what a room says is changing data, not code.
 
 Not this repository's: the terminal, editor or page a player shows any of this in.
@@ -120,6 +121,14 @@ What the build now holds, and how:
   cover: two verbs run at the same moment can each place one thing, one in each place, because
   the check and the write are not one step. That gap is an open decision in
   [the design](docs/design/smallest-playable.md#open-decision-one-claim-per-thing).
+- **A character is changed only by its own player, and told so.** A verb that would rewrite,
+  move or hand a thing to a character that exists is refused, unless it runs for that
+  character's own player, in a sentence that names the verb and the character and says who may
+  change it (`The verb rename would rewrite bob's character, and only bob's own player may change
+  it once it exists.`; `tests/refusal.rs`). That holds for a character whose carries file was
+  never written too: a verb hands a thing to another character only in the plan that creates
+  that character (`The verb gift would change what bob carries, and only bob's own player may
+  change it, or the verb that creates bob.`).
 - **A room and an inventory list their things in one order, every time.** The contents line and
   the inventory line each list their things by label, and two things with the same label by their
   names, so a screen-reader user hears the same room the same way on every look, whatever order
@@ -227,5 +236,7 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-03 | A verb that would place a thing someone already holds is refused, naming the thing and never the holder: `The lamp is already somewhere else, so the verb stash does not run.` |
 | 2026-12-03 | The shapes refuse what `sh:maxCount` and `sh:not` forbid, in the shape's own words or a plain default (`the blaster must have no damage`, `the sword can't be a weapon`), and refuse every write while they use a constraint the check cannot read, naming it. |
 | 2026-12-04 | The shapes reach a subclass of their target, refuse a thing that is not typed as one, say `an` before a vowel, and refuse every write while a shape uses what they read in a place they cannot apply it, naming it. |
+| 2026-12-03 | A character's atoms live beside `realm/`, outside every realm, and a verb that would change a character that exists is refused unless it runs for that character's own player: `The verb rename would rewrite bob's character, and only bob's own player may change it once it exists.` |
+| 2026-12-04 | A verb cannot hand a thing to a character whose carries file was never written, unless the same verb creates that character: `The verb gift would change what bob carries, and only bob's own player may change it, or the verb that creates bob.` |
 | 2026-12-04 | One player sending the same move twice at once no longer loses the thing (`You already carry the lamp.`); a verb that would put one thing in two places is refused (`The verb scatter would put the pebble in two places, so it does not run.`); a holder the world's list does not name is still seen by that check; and a read that kept changing is refused in words, never with a file's name. Two verbs at once can still place one thing twice: an open decision, said above. |
 | 2026-12-04 | The promise that a move never loses a thing now says exactly what holds: a move that stops halfway leaves the thing in two places, never none. A take and a drop of a thing already in two places, sent at once, can still lose it, said above (bsletten/resmud#24). |

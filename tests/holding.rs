@@ -18,7 +18,7 @@ use resmud::ikigai_core::{Error, Request, Verb};
 /// The `first` realm with one of its files removed.
 fn without(rel: &str) -> World {
     let w = World::new();
-    std::fs::remove_file(w.root().join(rel)).unwrap();
+    std::fs::remove_file(w.path(rel)).unwrap();
     w
 }
 
@@ -228,9 +228,9 @@ fn a_verb_that_creates_a_character_creates_its_carries_atom() {
   ((iri "urn:resmud:character:id:bob") rm:description "A cook."))"#,
     );
     assert_eq!(w.play("sink urn:resmud:verb:id:hire").unwrap(), "You hire.");
-    assert!(w.root().join("character/bob.ttl").exists());
+    assert!(w.path("character/bob.ttl").exists());
     assert!(
-        w.root().join("carries/bob.ttl").exists(),
+        w.path("carries/bob.ttl").exists(),
         "the new character has a carries atom of its own"
     );
     assert!(w
@@ -426,6 +426,27 @@ fn a_verb_can_place_a_thing_where_it_already_is() {
         .contains("urn:resmud:thing:id:lamp"));
 }
 
+#[test]
+fn a_character_a_verb_creates_is_written_outside_every_realm() {
+    // A character belongs to no realm (travel decision 1), so the atoms a verb creates for
+    // one are written beside `realm/`, never under the realm's own directory.
+    let w = World::new();
+    grant(&w, &["character", "carries"]);
+    w.publish(
+        "hire",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:character:id:bob") a rm:Character)
+  ((iri "urn:resmud:character:id:bob") rdfs:label "Bob")
+  ((iri "urn:resmud:character:id:bob") rm:description "A cook."))"#,
+    );
+    assert_eq!(w.play("sink urn:resmud:verb:id:hire").unwrap(), "You hire.");
+    assert!(w.base().join("character/bob.ttl").exists());
+    assert!(w.base().join("carries/bob.ttl").exists());
+    assert!(!w.root().join("character/bob.ttl").exists());
+    assert!(!w.root().join("carries/bob.ttl").exists());
+}
+
 /// A verb that puts one thing it is run on in two rooms at once.
 const SCATTER: &str = r#"(graph
   (prefix (rms "https://iriref.org/resmud/space#"))
@@ -490,7 +511,7 @@ fn a_verb_cannot_place_a_thing_a_character_the_world_does_not_list_carries() {
     let w = World::new();
     // Bob, written by hand: his atoms are there, but the world's list does not name them.
     std::fs::write(
-        w.root().join("character/bob.ttl"),
+        w.path("character/bob.ttl"),
         "@prefix rm: <https://iriref.org/resmud/core#> .\n\
          @prefix rms: <https://iriref.org/resmud/space#> .\n\
          @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
@@ -500,7 +521,7 @@ fn a_verb_cannot_place_a_thing_a_character_the_world_does_not_list_carries() {
     )
     .unwrap();
     std::fs::write(
-        w.root().join("carries/bob.ttl"),
+        w.path("carries/bob.ttl"),
         "@prefix rm: <https://iriref.org/resmud/core#> .\n",
     )
     .unwrap();
