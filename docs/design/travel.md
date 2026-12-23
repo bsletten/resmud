@@ -1,10 +1,10 @@
 # Travel: portals between realms
 
 **A proposal whose decisions 1-3 Brian decided on 2026-11-05, and this build built; decisions 4-8
-are still open, and decision 9 Matt decided on 2026-12-05 and proposed to Brian.** See
-[Decided](#decided-2026-11-05) and [Open](#open-decisions-for-brian). Proposed by Matt Stine, on
-Brian's travel notes as hub summarized them in `talk-matt` (2026-11-04). What is still open is open
-to being wrong.
+are still open, and decision 9 Matt decided on 2026-12-05 and Brian accepted on 2026-12-23.** See
+[Decided](#decided-2026-11-05), [decision 9](#decided-2026-12-23) and
+[Open](#open-decisions-for-brian). Proposed by Matt Stine, on Brian's travel notes as hub
+summarized them in `talk-matt` (2026-11-04). What is still open is open to being wrong.
 
 The second build of ResMUD: **three realms, two portals, and one traveler who crosses with what
 she carries.** It proves five things and nothing else:
@@ -269,43 +269,29 @@ Decided by Brian on 2026-11-05, and built in this build.
    OWL slice from the notes stays its own thread: which OWL constructs, and whether that becomes a
    crate, is not decided here.
 
-## Decided (2026-11-05)
+## Decided (2026-12-23)
 
-Decided by Brian on 2026-11-05; not built yet.
+Decided by Matt, accepted by Brian on 2026-12-23, and built. It keeps the number it was proposed
+under.
 
-1. **Where a traveler's atom lives.** A character's atom lives outside every realm, in
-   `character/` beside `realm/`. The atom of what it carries lives outside every realm too, because
-   exit needs both. Things keep their home realm. Until this is built, both are inside the first realm, at
-   `realm/first/character/alice.ttl` and `realm/first/carries/alice.ttl` (the second since
-   resmud#52). Where the carries atom's directory goes is Matt's proposal, in the resource map's
-   `carries` row, not part of this decision. The reason is the exit rule: a traveler is the one
-   thing whose home is the crossing, and exit ("fork the realm and leave with your layer and
-   characters") is always available. If a character belonged to a realm, leaving would need the
-   realm to let it go; if it belongs to none, exit is only a change of place, and no realm can hold
-   a character hostage.
-
-   A consequence to build, not a new decision: atoms outside every realm need a write scope outside
-   the realm. Today a player's file-system write grant is scoped under the realm's directory
-   (`Realm::fs_scope`, granted in `player()`), so building decision 1 must also give the player a
-   write scope on the character's atoms beside `realm/`.
-2. **Traveler refused: Conflict or Denied.** A traveler refused for what they are or carry is
-   **Conflict**: the destination's shapes say no, not the caller's capability. A refusal because of
-   who is asking, a missing credential or standing, is **Denied**, naming the missing grant and
-   never the traveler. See the two rows in [Refusals](#refusals). Denied would read as "you lack a
-   grant", which is wrong for a golem that simply is a weapon.
-3. **The reasoner.** Entailment is a named per-realm resource each realm points at
-   (`urn:resmud:realm:id:{realm}:entailment`), not one global reasoner. The first realm ships
-   RDFS's four rules as a stored CONSTRUCT, with property paths such as `rdfs:subClassOf*` for
-   chains, run in the confined corridor. `ikigai-reason` (OWL 2 RL; `urn:reason:closure` and
-   `urn:reason:inferred`, as Brian named it) is an alternative a later realm can choose. The thin
-   OWL slice from the notes stays its own thread: which OWL constructs, and whether that becomes a
-   crate, is not decided here.
+9. **A character refused where she stands.** **Decided by Matt on 2026-12-05 (D-19), accepted by
+   Brian on 2026-12-23, and built (resmud#27): she may `go`, and do nothing else.** A realm judges
+   a character where she stands before she plays, not only at a border (D-17, after the phase 4
+   security audit), so one that stands in a realm whose customs refuse her, however she came to be
+   there (a realm that never admitted her, or one whose laws have since changed to refuse her),
+   cannot look, see, read her inventory, take or drop there. As first built she could not go
+   either, and stayed until the operator moved her, which broke decision 1: no realm can hold a
+   character hostage. So `go` alone is not judged where she stands. A way that stays in that realm
+   has no border and is walked as any is, since she may have to cross the realm to reach a way out
+   of it; a way out is judged at the border of the realm it leads into, as every crossing is, so
+   leaving never carries her into a realm that refuses her. The two choices declined: she goes only
+   across a border, which would hold her in a room with no way out of the realm, or she stays until
+   the operator moves her.
 
 ## Open: decisions for Brian
 
-Decisions 1-3 are decided above. Decisions 4-8 are open: 4-7 wait for play, and 8 came out of
-building it. Decision 9 Matt decided on 2026-12-05 and this build built; it is here because it is
-yours to overrule.
+Decisions 1-3 and 9 are decided above. Decisions 4-8 are open: 4-7 wait for play, and 8 came out
+of building it.
 
 4. **More than one portal between two realms.** Two portals joining the same pair, with different
    correspondences, would give a thing two faces. Proposed for this build: a realm accepts at most
@@ -336,15 +322,3 @@ yours to overrule.
    avoided); give the operator a way through the kernel, such as a reload that cuts those files'
    threads; or keep restart as the rule. Which one fits how a realm's politics will change its
    laws?
-9. **A character refused where she stands.** **Decided by Matt on 2026-12-05 (D-19), proposed to
-   you in resmud#27, and built: she may `go`, and do nothing else.** A realm judges a character
-   where she stands before she plays, not only at a border (D-17, after the phase 4 security
-   audit), so one that stands in a realm whose customs refuse her, however she came to be there
-   (a realm that never admitted her, or one whose laws have since changed to refuse her), cannot
-   look, see, read her inventory, take or drop there. As first built she could not go either,
-   and stayed until the operator moved her, which broke decision 1: no realm can hold a
-   character hostage. So `go` alone is not judged where she stands. A way that stays in that
-   realm has no border and is walked as any is, since she may have to cross the realm to reach a
-   way out of it; a way out is judged at the border of the realm it leads into, as every
-   crossing is, so leaving never carries her into a realm that refuses her. If you would rather
-   she go only across a border, or stay until the operator moves her, say so.
