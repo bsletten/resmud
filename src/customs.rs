@@ -12,7 +12,15 @@
 //!   what a thing is decides what a realm admits, whatever it is called or shown as. Each
 //!   answer is a small graph a composition can join: `<thing> rml:customs <realm>`, and one
 //!   `rml:refusal` per line the shapes say, in plain words. No line is an admission.
-//!
+//! - **The traveler as a thing** (`urn:resmud:realm:id:{realm}:closure:character:id:{c}` and
+//!   `urn:resmud:realm:id:{realm}:customs:character:id:{c}`): the same two names keyed by a
+//!   character, sharing the same code, which `go`'s border reads for the traveler herself
+//!   (travel.md, "Customs judge what you carry, never who you are"). A character belongs to no
+//!   realm (travel decision 1), so it has no home vocabulary: its closure reasons over its own
+//!   atom and the core and space vocabularies only, and keeps the triples about it. So a war
+//!   golem whose atom says only that it is a character doing damage 6 is a weapon by rdfs2, and
+//!   a realm that admits no weapon refuses it. What customs read is what the traveler IS: never
+//!   its player's capability, standing or author, and never a face.
 //! - **The listing** (`urn:resmud:realm:id:{realm}:listing:thing:id:{thing}`) is what a room's
 //!   text and an inventory read of each thing: the customs answer or, for a thing whose own
 //!   description stops the realm from judging it, nothing at all. So one such thing is left out
@@ -145,8 +153,9 @@ pub(crate) async fn violations(
 /// the Turtle it stands for) and the query module, over all of them, with `bindings`, and
 /// answer N-Triples. The corridor is named by every graph it serves, name and bytes, and the
 /// kernel keys a confined answer on that name, so what is kept from it is served again only
-/// to a call over the very same graphs.
-async fn construct_confined(
+/// to a call over the very same graphs. A thing's closure runs here, and so does its face
+/// (`sight::face`), which may read nothing but the graphs it is given.
+pub(crate) async fn construct_confined(
     inv: &Invocation<'_>,
     query: String,
     graphs: Vec<(String, Vec<u8>)>,
@@ -192,11 +201,15 @@ async fn construct_confined(
         .map_err(|_| Error::Endpoint("a CONSTRUCT answered something other than UTF-8".into()))
 }
 
-/// The refusal for a realm (`who`, as [`said`] says it) that cannot judge a thing, and why: an
-/// error, never an admission.
+/// The refusal for a realm (`who`, as [`said`] says it) that cannot judge a thing or a
+/// traveler (`thing`, its key), and why: an error, never an admission.
 fn unjudged(who: &str, thing: &str, why: &str) -> Error {
     Error::Conflict(format!("{who} cannot judge the {thing}: {why}"))
 }
+
+/// The kinds of subject a realm's closure and customs are keyed by: a thing, and a character
+/// judged as a thing (the traveler herself, at a border).
+pub(crate) const JUDGED: [&str; 2] = ["thing", "character"];
 
 /// What realm `realm` is called in a sentence: its atom's label, its first letter lowered
 /// ("the first realm", "the forge"), or "the {realm}" when it has none that is plain words.
@@ -227,11 +240,15 @@ pub(crate) async fn said(inv: &Invocation<'_>, realm: &str) -> String {
     }
 }
 
-/// The realm and thing keys a closure or customs name was bound with, each checked: the realm
-/// must be one this host serves.
-fn keys(inv: &Invocation<'_>, realms: &[String]) -> Result<(String, String)> {
+/// The realm key and the `kind` key (`thing` or `character`) a closure or customs name was
+/// bound with, each checked: the realm must be one this host serves.
+pub(crate) fn keys(
+    inv: &Invocation<'_>,
+    realms: &[String],
+    kind: &str,
+) -> Result<(String, String)> {
     let realm = inv.bindings.get("realm").unwrap_or_default().to_string();
-    let thing = inv.bindings.get("thing").unwrap_or_default().to_string();
+    let thing = inv.bindings.get(kind).unwrap_or_default().to_string();
     if !is_key(&realm) || !realms.contains(&realm) {
         return Err(Error::NotFound(format!(
             "there is no realm called {realm} here"
@@ -239,15 +256,15 @@ fn keys(inv: &Invocation<'_>, realms: &[String]) -> Result<(String, String)> {
     }
     if !is_key(&thing) {
         return Err(Error::InvalidArgument {
-            name: "thing".into(),
-            detail: format!("\"{thing}\" is not the name of a thing"),
+            name: kind.into(),
+            detail: format!("\"{thing}\" is not the name of a {kind}"),
         });
     }
     Ok((realm, thing))
 }
 
-/// Only a read is answered: a closure and customs are computed, never written.
-fn read_only(inv: &Invocation<'_>, what: &str) -> Result<()> {
+/// Only a read is answered: a closure, customs and a face are computed, never written.
+pub(crate) fn read_only(inv: &Invocation<'_>, what: &str) -> Result<()> {
     if matches!(inv.request.verb, Verb::Source | Verb::Meta) {
         Ok(())
     } else {
@@ -268,24 +285,31 @@ pub(crate) enum Closure {
     Unjudged(String),
 }
 
-/// The closure of thing `thing` in realm `realm`, read by its own atom and home realm.
-async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<Closure> {
-    // The thing's home realm, from the realms' world lists; one no list holds has no home,
-    // and no vocabulary to read it by, so it is not judged.
-    let home = read_text(inv, &format!("urn:resmud:thing:id:{thing}:realm")).await?;
-    closure_from(inv, realm, thing, &home, None).await
+/// The closure of `kind` (`thing` or `character`) `thing` in realm `realm`, read by its own
+/// atom. A thing is read with its home realm's vocabulary too; a character belongs to no realm,
+/// so it has none, and is read by core's and space's alone.
+async fn closure_of(inv: &Invocation<'_>, realm: &str, kind: &str, thing: &str) -> Result<Closure> {
+    // A thing's home realm, from the realms' world lists; one no list holds has no home, and
+    // no vocabulary to read it by, so it is not judged. A character has no home realm at all.
+    let home = if kind == "thing" {
+        Some(read_text(inv, &format!("urn:resmud:thing:id:{thing}:realm")).await?)
+    } else {
+        None
+    };
+    closure_from(inv, realm, (kind, thing), home.as_deref(), None).await
 }
 
-/// The closure in realm `realm` of thing `thing`, whose home realm is `home`, as `candidate`
-/// describes it (a verb's rewrite, not written yet) or, with none, as its atom does.
+/// The closure in realm `realm` of `kind` `thing`, whose home realm is `home` (a character has
+/// none), as `candidate` describes it (a verb's rewrite, not written yet) or, with none, as its
+/// atom does.
 pub(crate) async fn closure_from(
     inv: &Invocation<'_>,
     realm: &str,
-    thing: &str,
-    home: &str,
+    (kind, thing): (&str, &str),
+    home: Option<&str>,
     candidate: Option<&str>,
 ) -> Result<Closure> {
-    let name = format!("urn:resmud:thing:id:{thing}");
+    let name = format!("urn:resmud:{kind}:id:{thing}");
     let who = said(inv, realm).await;
     // The realm's reasoning: the query its atom names, read as the realm serves it.
     let named = select(
@@ -320,13 +344,14 @@ pub(crate) async fn closure_from(
             Err(e) => return Err(e),
         },
     };
-    let home = format!("urn:resmud:realm:id:{home}:vocabulary");
+    let home = home.map(|home| format!("urn:resmud:realm:id:{home}:vocabulary"));
     let mut graphs = vec![(name.clone(), atom)];
-    for vocabulary in [
+    let mut vocabularies = vec![
         "urn:resmud:vocabulary:id:core".to_string(),
         "urn:resmud:vocabulary:id:space".to_string(),
-        home.clone(),
-    ] {
+    ];
+    vocabularies.extend(home.clone());
+    for vocabulary in vocabularies {
         let bytes = inv
             .source(&iri(&vocabulary))
             .await
@@ -358,7 +383,7 @@ pub(crate) async fn closure_from(
         .map(|(graph, bytes)| {
             let graph = if graph == name {
                 "urn:resmud:judged:atom".to_string()
-            } else if graph == home {
+            } else if Some(&graph) == home.as_ref() {
                 "urn:resmud:judged:vocabulary".to_string()
             } else {
                 graph
@@ -368,9 +393,11 @@ pub(crate) async fn closure_from(
         .collect();
     let unexplained = construct_confined(inv, unexplained, judged, json!({})).await?;
     if !unexplained.trim().is_empty() {
-        return Ok(Closure::Unjudged(format!(
-            "it is described in words the {thing}'s own realm does not explain"
-        )));
+        return Ok(Closure::Unjudged(if home.is_some() {
+            format!("it is described in words the {thing}'s own realm does not explain")
+        } else {
+            "it is described in words the core vocabulary does not explain".into()
+        }));
     }
     let projection = read_text(inv, "urn:resmud:query:id:closure").await?;
     let closure = construct_confined(
@@ -392,15 +419,17 @@ pub(crate) async fn closure_from(
     Ok(Closure::Known(lines.join("\n") + "\n"))
 }
 
-/// The endpoint at `urn:resmud:realm:id:{realm}:closure:thing:id:{thing}`, for a host of
-/// `realms`: the thing's closure in that realm (see the module), as sorted N-Triples.
-pub(crate) fn closure(realms: Vec<String>) -> AsyncFnEndpoint {
-    AsyncFnEndpoint::new("resmud-closure", move |inv| {
+/// The endpoint at `urn:resmud:realm:id:{realm}:closure:{kind}:id:{key}`, for a host of
+/// `realms`: the closure of that thing (`kind` `thing`) or traveler (`kind` `character`) in
+/// that realm (see the module), as sorted N-Triples.
+pub(crate) fn closure(realms: Vec<String>, kind: &'static str) -> AsyncFnEndpoint {
+    let id = format!("resmud-closure-{kind}");
+    AsyncFnEndpoint::new(id.clone(), move |inv| {
         let realms = realms.clone();
         Box::pin(async move {
-            read_only(inv, "a thing's closure")?;
-            let (realm, thing) = keys(inv, &realms)?;
-            let closure = match closure_of(inv, &realm, &thing).await? {
+            read_only(inv, "a closure")?;
+            let (realm, thing) = keys(inv, &realms, kind)?;
+            let closure = match closure_of(inv, &realm, kind, &thing).await? {
                 Closure::Known(closure) => closure,
                 Closure::Unjudged(why) => {
                     return Err(unjudged(&said(inv, &realm).await, &thing, &why))
@@ -410,13 +439,14 @@ pub(crate) fn closure(realms: Vec<String>) -> AsyncFnEndpoint {
         })
     })
     .with_description(
-        Description::new("resmud-closure")
-            .title("A thing's closure in a realm")
+        Description::new(id)
+            .title(format!("A {kind}'s closure in a realm"))
             .summary(
-                "What a realm's entailment says a thing is, in core terms: the thing's atom, \
-                 the core and space vocabularies and its home realm's vocabulary, reasoned by \
-                 the query the realm atom names, in a confined corridor, and projected to \
-                 triples about the thing.",
+                "What a realm's entailment says a thing or a traveler is, in core terms: its \
+                 own atom, the core and space vocabularies and, for a thing, its home realm's \
+                 vocabulary (a character belongs to no realm, so it has none), reasoned by the \
+                 query the realm atom names, in a confined corridor, and projected to triples \
+                 about it.",
             )
             .verb(Verb::Source)
             .verb(Verb::Meta)
@@ -427,8 +457,8 @@ pub(crate) fn closure(realms: Vec<String>) -> AsyncFnEndpoint {
                     .binding(),
             )
             .input(
-                ArgSpec::new("thing")
-                    .summary("the thing's key")
+                ArgSpec::new(kind)
+                    .summary(format!("the {kind}'s key"))
                     .class(XSD_STRING)
                     .binding(),
             )
@@ -452,20 +482,22 @@ fn literal(s: &str) -> String {
     out
 }
 
-/// The endpoint at `urn:resmud:realm:id:{realm}:customs:thing:id:{thing}`, for a host of
-/// `realms`: the realm's shapes over the thing's closure in that realm, as sorted N-Triples:
-/// `<thing> rml:customs <realm>`, and one `rml:refusal` per line the shapes say. A thing is
-/// admitted only by an answer with no refusal; an error is never an admission.
-pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
-    AsyncFnEndpoint::new("resmud-customs", move |inv| {
+/// The endpoint at `urn:resmud:realm:id:{realm}:customs:{kind}:id:{key}`, for a host of
+/// `realms`: the realm's shapes over the closure of that thing (`kind` `thing`) or traveler
+/// (`kind` `character`) in that realm, as sorted N-Triples: `<it> rml:customs <realm>`, and one
+/// `rml:refusal` per line the shapes say. It is admitted only by an answer with no refusal; an
+/// error is never an admission.
+pub(crate) fn customs(realms: Vec<String>, kind: &'static str) -> AsyncFnEndpoint {
+    let id = format!("resmud-customs-{kind}");
+    AsyncFnEndpoint::new(id.clone(), move |inv| {
         let realms = realms.clone();
         Box::pin(async move {
             read_only(inv, "a realm's customs")?;
-            let (realm, thing) = keys(inv, &realms)?;
+            let (realm, thing) = keys(inv, &realms, kind)?;
             let who = said(inv, &realm).await;
             let closure = inv
                 .source(&iri(&format!(
-                    "urn:resmud:realm:id:{realm}:closure:thing:id:{thing}"
+                    "urn:resmud:realm:id:{realm}:closure:{kind}:id:{thing}"
                 )))
                 .await?;
             let closure = String::from_utf8(closure.bytes)
@@ -476,7 +508,7 @@ pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
                 .map_err(|_| unjudged(&who, &thing, "its rules cannot be read"))?
                 .bytes;
             let lines = violations(inv, shapes, closure).await?;
-            let subject = format!("<urn:resmud:thing:id:{thing}>");
+            let subject = format!("<urn:resmud:{kind}:id:{thing}>");
             let mut triples = vec![format!(
                 "{subject} <{LOCAL_VOCABULARY}customs> <urn:resmud:realm:id:{realm}> ."
             )];
@@ -494,11 +526,11 @@ pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
         })
     })
     .with_description(
-        Description::new("resmud-customs")
-            .title("A realm's customs over a thing")
+        Description::new(id)
+            .title(format!("A realm's customs over a {kind}"))
             .summary(
-                "The realm's shapes over the thing's closure in that realm, in a confined \
-                 corridor: the thing, the realm, and one plain line per refusal.",
+                "The realm's shapes over the closure of the thing or traveler in that realm, in \
+                 a confined corridor: what is judged, the realm, and one plain line per refusal.",
             )
             .verb(Verb::Source)
             .verb(Verb::Meta)
@@ -509,8 +541,8 @@ pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
                     .binding(),
             )
             .input(
-                ArgSpec::new("thing")
-                    .summary("the thing's key")
+                ArgSpec::new(kind)
+                    .summary(format!("the {kind}'s key"))
                     .class(XSD_STRING)
                     .binding(),
             )
@@ -520,9 +552,9 @@ pub(crate) fn customs(realms: Vec<String>) -> AsyncFnEndpoint {
 
 /// Whether it is thing `thing`'s own description that stops realm `realm` from judging it.
 /// Anything else is not the thing's doing.
-async fn unjudged_itself(inv: &Invocation<'_>, realm: &str, thing: &str) -> bool {
+pub(crate) async fn unjudged_itself(inv: &Invocation<'_>, realm: &str, thing: &str) -> bool {
     matches!(
-        closure_of(inv, realm, thing).await,
+        closure_of(inv, realm, "thing", thing).await,
         Ok(Closure::Unjudged(_))
     )
 }
@@ -536,7 +568,7 @@ pub(crate) fn listing(realms: Vec<String>) -> AsyncFnEndpoint {
         let realms = realms.clone();
         Box::pin(async move {
             read_only(inv, "what a realm lists of a thing")?;
-            let (realm, thing) = keys(inv, &realms)?;
+            let (realm, thing) = keys(inv, &realms, "thing")?;
             let customs = inv
                 .source(&iri(&format!(
                     "urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"

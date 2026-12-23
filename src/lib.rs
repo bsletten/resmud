@@ -26,10 +26,15 @@
 //!   refusal as [`refusal`] of it;
 //! - `home`: a host of several realms, which reads a realm's own atoms from whichever realm's
 //!   directory holds the file, answers a thing's or a room's home realm from the realms' world
-//!   lists, and will not open when a list and the directories disagree;
+//!   lists, and will not open when a list and the directories disagree; and a character's place
+//!   there, answered only where the realm of it admits her by its customs, so a character a
+//!   realm refuses cannot act in it but to leave (D-17, D-19), which only an endpoint can say;
 //! - `customs`: a thing's closure in a realm (what the realm's stored entailment says it is,
 //!   in core terms) and that realm's customs over it, each run in a corridor confined to the
-//!   graphs it names, which only an invocation can do.
+//!   graphs it names, which only an invocation can do; the same for a traveler, judged as a
+//!   thing at a border;
+//! - `sight`'s face: a thing's face in a realm, its label and description there, computed in
+//!   such a corridor from the thing's closure and the realm's default face alone.
 //!
 //! Every ResMUD name lives under [`NAMESPACE`], and resolves through an [`ikigai_core`]
 //! kernel built by [`kernel`], or by [`kernel_of`] for a world of several realms.
@@ -205,6 +210,14 @@ impl Realm {
         format!("urn:resmud:realm:id:{}:entailment", self.id)
     }
 
+    /// The realm's default face, `urn:resmud:realm:id:{realm}:face` (`face.ttl`, sealed): how
+    /// the realm shows a thing from elsewhere in its own terms, one entry per core class. A
+    /// thing's face there (`urn:resmud:realm:id:{realm}:face:thing:id:{thing}`) is computed from
+    /// the thing's closure in the realm and this atom, never from another face.
+    pub fn face_iri(&self) -> String {
+        format!("urn:resmud:realm:id:{}:face", self.id)
+    }
+
     /// A file-system capability scope for `action` (`read`, `write`) on `rel` under the
     /// realm's directory (the whole directory when `rel` is empty). A character's atoms are
     /// not under it: [`Realm::base_scope`] names them.
@@ -292,9 +305,10 @@ fn template(s: &str) -> UriTemplate {
 /// - **Compositions** are named requests onto `urn:resmud:query` (a stored query with one name
 ///   bound), `urn:iki:fn:compose` (a template), `urn:rdf:from-sexpr` (the plan) and
 ///   `urn:kernel:actions` (the manifold).
-/// - **The realm's own resources** (its atom, its shapes, its world list, its vocabulary and
-///   its entailment) each have the realm's own name (`urn:resmud:realm:id:{realm}:world`), so a
-///   host of several realms names each realm's apart.
+/// - **The realm's own resources** (its atom, its shapes, its world list, its vocabulary, its
+///   entailment and its default face) each have the realm's own name
+///   (`urn:resmud:realm:id:{realm}:world`), so a host of several realms names each realm's
+///   apart.
 pub fn resource_map(realm: &Realm) -> Result<AliasTable, DeclarationError> {
     map_of(std::slice::from_ref(realm))
 }
@@ -358,6 +372,7 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
         }
         rules.push(file(&realm.world_iri(), &at("world.txt")));
         rules.push(file(&realm.vocabulary_iri(), &at("vocabulary.ttl")));
+        rules.push(file(&realm.face_iri(), &at("face.ttl")));
         rules.push(file(
             &realm.entailment_iri(),
             "urn:resmud:query:id:entailment",
@@ -645,11 +660,11 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
             template("urn:resmud:character:id:{character}:carries"),
             holding::holding("carries", "character"),
         );
-    // A thing's or a room's home realm, the realm a character is in, and a thing's closure and
-    // customs in a realm. Tried
-    // before the resource map, for the same reason: its thing and room views would otherwise
-    // take `blaster:realm` as a thing's key.
-    let realm_names = EndpointSpace::new()
+    // A thing's or a room's home realm, the realm a character is in, the closure and customs
+    // in a realm of a thing, and of a character judged as a thing (the traveler at a border),
+    // and a thing's face in a realm. Tried before the resource map, for the same reason: its
+    // thing and room views would otherwise take `blaster:realm` as a thing's key.
+    let mut realm_names = EndpointSpace::new()
         .bind(
             template("urn:resmud:thing:id:{thing}:realm"),
             home::home("thing", keys.clone()),
@@ -661,19 +676,41 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
         .bind(
             template("urn:resmud:character:id:{character}:realm"),
             home::current(keys.clone()),
-        )
-        .bind(
-            template("urn:resmud:realm:id:{realm}:closure:thing:id:{thing}"),
-            customs::closure(keys.clone()),
-        )
-        .bind(
-            template("urn:resmud:realm:id:{realm}:customs:thing:id:{thing}"),
-            customs::customs(keys.clone()),
-        )
-        .bind(
-            template("urn:resmud:realm:id:{realm}:listing:thing:id:{thing}"),
-            customs::listing(keys.clone()),
         );
+    // Where a character is, in a host of several realms: her place, answered only where the
+    // realm of it admits her (D-17), so a character a realm refuses cannot act in it however
+    // she came to stand there, but to leave: `go` does not read this name (D-19, see
+    // `edge::standing`). A host of one realm keeps the composition, and judges no character
+    // where she stands.
+    if !one {
+        realm_names = realm_names.bind(
+            template("urn:resmud:character:id:{character}:place"),
+            home::place(),
+        );
+    }
+    realm_names = realm_names.bind(
+        template("urn:resmud:realm:id:{realm}:face:thing:id:{thing}"),
+        sight::face(keys.clone()),
+    );
+    realm_names = realm_names.bind(
+        template("urn:resmud:realm:id:{realm}:listing:thing:id:{thing}"),
+        customs::listing(keys.clone()),
+    );
+    for kind in customs::JUDGED {
+        realm_names = realm_names
+            .bind(
+                template(&format!(
+                    "urn:resmud:realm:id:{{realm}}:closure:{kind}:id:{{{kind}}}"
+                )),
+                customs::closure(keys.clone(), kind),
+            )
+            .bind(
+                template(&format!(
+                    "urn:resmud:realm:id:{{realm}}:customs:{kind}:id:{{{kind}}}"
+                )),
+                customs::customs(keys.clone(), kind),
+            );
+    }
     // A character's atoms belong to no realm (travel decision 1): they live beside `realm/`,
     // in `character/` and `carries/`, so leaving a realm is only a change of place. They keep
     // the names the edges, `holding` and the runner have always used for them
@@ -792,11 +829,11 @@ pub fn kernel(realm: &Realm, extra: Vec<Arc<dyn Space>>) -> Result<Kernel, Decla
 /// [`kernel`] hosts one: one [`Level`], one resource map, the same names. A host of one realm
 /// is [`kernel`]'s exactly.
 ///
-/// In a host of several, a realm's own resources (its atom, shapes, world list, vocabulary
-/// and entailment) are named by realm (`urn:resmud:realm:id:{realm}:shape`), and every other
-/// atom (`urn:resmud:room:id:{room}`, `urn:resmud:thing:id:{thing}`) is read from whichever
-/// realm's directory holds its file, in host order. A thing's or a room's home realm is the
-/// realm whose world list names it (`urn:resmud:thing:id:{thing}:realm`).
+/// In a host of several, a realm's own resources (its atom, shapes, world list, vocabulary,
+/// entailment and default face) are named by realm (`urn:resmud:realm:id:{realm}:shape`), and
+/// every other atom (`urn:resmud:room:id:{room}`, `urn:resmud:thing:id:{thing}`) is read from
+/// whichever realm's directory holds its file, in host order. A thing's or a room's home realm
+/// is the realm whose world list names it (`urn:resmud:thing:id:{thing}:realm`).
 ///
 /// It refuses to open, with `InvalidArgument` in plain words, when `realms` is empty, when
 /// two realms are opened at different bases or share a key, when two realms hold a room or
@@ -806,8 +843,8 @@ pub fn kernel(realm: &Realm, extra: Vec<Arc<dyn Space>>) -> Result<Kernel, Decla
 /// hold the room. Those are read once, here; nothing in play writes a world list in a host of
 /// several realms, so they hold for as long as it runs.
 ///
-/// **Legislation is read when the host starts.** A realm's atom, shapes and vocabulary, and
-/// the portals, are written only by the operator, outside the kernel, and their reads are
+/// **Legislation is read when the host starts.** A realm's atom, shapes, vocabulary and face,
+/// and the portals, are written only by the operator, outside the kernel, and their reads are
 /// kept until a write through the kernel cuts them, which none ever makes. So changing them
 /// means restarting the host: a portal un-accepted while it runs stays open until then (WR-05 of
 /// the phase 4 review, decision 8 of docs/design/travel.md, open).

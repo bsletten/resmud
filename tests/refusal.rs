@@ -887,3 +887,26 @@ fn a_verb_that_describes_a_thing_in_a_word_its_realm_does_not_explain_is_refused
     w.play("sink urn:resmud:verb:id:shine").unwrap();
     assert!(w.path("thing/gem.ttl").exists());
 }
+
+/// A character is judged as a thing in a world of several realms (D-17), by the core vocabulary
+/// alone, so a verb that would leave one no realm could judge is refused too.
+#[test]
+fn a_verb_that_describes_a_character_in_a_word_core_does_not_explain_is_refused() {
+    let w = World::new();
+    grant(&w, &["thing", "character", "carries"]);
+    let bob = r#"((iri "urn:resmud:character:id:bob") a rm:Character)"#;
+    let odd = r#"((iri "urn:resmud:character:id:bob") (iri "urn:example:shine") "bright")"#;
+    assert!(HIRE.contains(bob), "{HIRE}");
+    w.publish("hire", &HIRE.replace(bob, &format!("{bob}\n  {odd}")));
+    let world = w.file("world.txt");
+    let answer = w.play("sink urn:resmud:verb:id:hire");
+    assert!(is(&answer, invalid), "{answer:?}");
+    assert_eq!(
+        said(&answer),
+        "The verb hire does not run, because the realm could not judge the character bob it \
+         would leave: it is described in words the core vocabulary does not explain."
+    );
+    assert!(!w.path("character/bob.ttl").exists());
+    assert!(!w.path("carries/bob.ttl").exists());
+    assert_eq!(w.file("world.txt"), world);
+}

@@ -1,0 +1,28 @@
+# The grove's default face (urn:resmud:realm:id:grove:face): how the grove shows a thing from
+# elsewhere, in its own terms. Sealed, like every name under urn:resmud:realm:: the
+# legislators' canon, written by the operator, never by play.
+#
+# One entry per core class (rml:shows), each with the grove's own class for it (rml:as) and
+# the words a player reads there (rdfs:label, rm:description). A thing from another realm is
+# shown by the entry for the most specific core class its closure in the grove gives it; with
+# no entry, it is shown as it is. At home a thing is always shown as it is, whatever this file
+# says. A face is only what a player reads: the grove's customs, and every other realm's, judge
+# what a thing is by its closure, never by its face, so a wand is still a ranged weapon at the
+# garden's border. And a face is computed from the thing's closure and this file alone, never
+# from another realm's face (travel.md, "Why faces never stack").
+#
+# A portal's own correspondence (a face for one way between two realms) is not here: that waits
+# for the travel design's decision 5.
+@prefix rm:    <https://iriref.org/resmud/core#> .
+@prefix rml:   <urn:resmud:term:name:> .
+@prefix rdfs:  <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix grove: <urn:resmud:realm:id:grove:term:name:> .
+
+<urn:resmud:realm:id:grove:face> a rml:Face ;
+    rml:entry <urn:resmud:realm:id:grove:face:entry:id:ranged-weapon> .
+
+<urn:resmud:realm:id:grove:face:entry:id:ranged-weapon>
+    rml:shows rm:RangedWeapon ;
+    rml:as grove:Wand ;
+    rdfs:label "wand" ;
+    rm:description "A wand of pale wood that throws searing light." .

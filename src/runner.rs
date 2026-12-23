@@ -54,7 +54,8 @@
 //!    A thing is refused too, as `InvalidArgument`, when the realm could not judge it as the
 //!    verb would leave it, by the reasoning its customs use (`customs::closure_from`): "the
 //!    verb shine does not run, because the realm could not judge the gem it would leave: it is
-//!    described in words the gem's own realm does not explain".
+//!    described in words the gem's own realm does not explain". So is a character, read by the
+//!    core vocabulary alone.
 //!    Before that, an atom of where things are is refused as `Conflict` if the plan places a
 //!    thing another holder already holds, or places one thing with two holders (the stored
 //!    `held` query): "the lamp is already somewhere else, so the verb stash does not run",
@@ -556,18 +557,25 @@ async fn patched(
     }
     // And a thing this realm could not judge afterwards is not written: customs refuse to
     // guess at a word nothing explains, so no crossing could ever admit what the verb made.
-    // The runner serves one realm, so that realm is the thing's home. Code for the same reason
-    // the shapes' check is: the candidate is in no file yet, so no name answers its closure.
-    if atom.kind == "thing" {
-        let judged =
-            crate::customs::closure_from(inv, realm, &atom.key, realm, Some(&candidate)).await?;
+    // Nor is such a character: a world of several realms judges one as a thing, wherever she
+    // stands. The runner serves one realm, so that realm is a thing's home; a character has none.
+    // Code for the same reason the shapes' check is: the candidate is in no file yet, so no name
+    // answers its closure.
+    if crate::customs::JUDGED.contains(&atom.kind.as_str()) {
+        let home = (atom.kind == "thing").then_some(realm);
+        let what = (atom.kind.as_str(), atom.key.as_str());
+        let judged = crate::customs::closure_from(inv, realm, what, home, Some(&candidate)).await?;
         if let crate::customs::Closure::Unjudged(why) = judged {
             return Err(Error::InvalidArgument {
                 name: "plan".into(),
                 detail: format!(
-                    "the verb {verb} does not run, because the realm could not judge the {} it \
+                    "the verb {verb} does not run, because the realm could not judge {} it \
                      would leave: {why}",
-                    atom.key
+                    if atom.kind == "thing" {
+                        format!("the {}", atom.key)
+                    } else {
+                        format!("the character {}", atom.key)
+                    }
                 ),
             });
         }
