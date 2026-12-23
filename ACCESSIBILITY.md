@@ -148,18 +148,17 @@ What the build now holds, and how:
   (`many_players_taking_one_thing_at_once_never_leave_a_loser_holding_it`). One player sending the
   same take, or the same drop, twice at once ends with the thing in one place, in every round the
   tests run, and a refusal says the move had nothing left to do (`You already carry the lamp.`;
-  `one_player_moving_one_thing_twice_at_once_never_loses_it`). What this does not yet cover: while a
-  thing is listed in two places, a take and a drop of it sent at the same moment can both say they
-  worked and leave it in no place at all, with no sentence saying so (bsletten/resmud#24).
+  `one_player_moving_one_thing_twice_at_once_never_loses_it`). A take and a
+  drop of a thing already in two places, sent at the same moment, run one after the other and
+  leave it in one place (`a_take_and_a_drop_at_once_of_a_thing_in_two_places_leave_it_in_one`).
 - **A verb does not place a thing someone holds.** A verb that would place a thing another room
   contains or another character carries is refused before anything is written, in a sentence
   that names the thing and the verb and never who holds it, since the player may not see the
   holder (`The lamp is already somewhere else, so the verb stash does not run.`;
   `tests/holding.rs`). So is a verb that would put one thing in two places itself (`The verb
-  scatter would put the pebble in two places, so it does not run.`). What this does not yet
-  cover: two verbs run at the same moment can each place one thing, one in each place, because
-  the check and the write are not one step. That gap is an open decision in
-  [the design](docs/design/smallest-playable.md#open-decision-one-claim-per-thing).
+  scatter would put the pebble in two places, so it does not run.`). Of two
+  verbs placing one thing at the same moment, one places it and the other gets that first
+  sentence (`tests/move.rs`, `two_verbs_placing_one_thing_at_once_place_it_once`).
 - **A character is changed only by its own player, and told so.** A verb that would rewrite,
   move or hand a thing to a character that exists is refused, unless it runs for that
   character's own player, in a sentence that names the verb and the character and says who may
@@ -328,15 +327,6 @@ What the build now holds, and how:
   never its face: in the grove, `source urn:resmud:thing:id:blaster:description` answers the
   blaster's own description where `look blaster` describes the wand (found by the phase 4
   review, beside its WR-03). A raw line still reaches only a thing the realm she is in admits.
-- **A take can finish against a place she has left.** A `take` reads where she is, then moves
-  the thing. If her own `go` lands between the two, the take can finish against the room she has
-  left, and the thing ends up in what she carries in the realm she walked into. Nothing gets past
-  customs that way: what she carries is judged again where she is, so a thing that realm refuses
-  is not shown, taken or dropped there. It is the same family as two verbs placing one thing
-  (CR-02 of the phase 3 review) and a take and a drop at once (bsletten/resmud#24): a move that
-  cannot see another move's write to a different atom. It is more evidence for the open decision
-  [one claim per thing](docs/design/smallest-playable.md#open-decision-one-claim-per-thing), and
-  nothing new is built for it here.
 - **A signature's verdict is not shown to a player.** A tampered verb and one signed by someone
   else get the same sentence; which key or hash failed is in the verdict, not the refusal.
 - **While a take or a drop is in flight, the thing is briefly listed in both places.** A look
@@ -409,3 +399,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-22 | A room's text lists every thing `take` can pick up there, whatever its file says it is: a dropped blaster, which calls itself only an energy lance, was missing from the room (`Nothing here can be taken.`) while `take blaster` still worked (`tests/holding.rs`, `a_dropped_thing_is_in_the_rooms_text_whatever_its_atom_calls_it`). |
 | 2026-12-22 | A thing its realm cannot judge, because of a word in its own description, is left out of the look and the inventory, which say everything else; before, travel's customs would have refused the whole look over it (`tests/travel.rs`, `a_thing_the_realm_cannot_judge_is_left_out_and_the_rest_is_shown`). |
 | 2026-12-23 | A verb that would leave a character no realm could judge is refused before anything is written, as one that would leave such a thing is; and a thing its realm cannot judge has no face there, so it is still left out of the look and the inventory without hiding the rest. |
+| 2026-12-23 | Moves and verbs in one world run one at a time, so two sent at the same moment read as one after the other. A take and a drop of a thing in two places no longer lose it (bsletten/resmud#24), two verbs no longer place one thing twice, a verb that creates a thing is no longer refused in a file's own words because another did so at the same moment, and a take can no longer finish against a place she has left: the limitation that said so is gone. |

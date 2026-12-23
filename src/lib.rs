@@ -614,6 +614,8 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
     let first = &realms[0];
     let one = realms.len() == 1;
     let keys: Vec<String> = realms.iter().map(|realm| realm.id.clone()).collect();
+    // One move at a time in this world: the moves and the verb runner share one turn.
+    let turn = edge::Turn::default();
     let mut code = EndpointSpace::new()
         .bind(template("urn:resmud:query:id:{query}"), text::queries())
         .bind(
@@ -630,9 +632,18 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
             Exact::new("urn:resmud:world:character"),
             sight::characters(keys.clone()),
         )
-        .bind(Exact::new("urn:resmud:verb:name:go"), edge::go())
-        .bind(Exact::new("urn:resmud:verb:name:take"), edge::take())
-        .bind(Exact::new("urn:resmud:verb:name:drop"), edge::drop());
+        .bind(
+            Exact::new("urn:resmud:verb:name:go"),
+            edge::go(turn.clone()),
+        )
+        .bind(
+            Exact::new("urn:resmud:verb:name:take"),
+            edge::take(turn.clone()),
+        )
+        .bind(
+            Exact::new("urn:resmud:verb:name:drop"),
+            edge::drop(turn.clone()),
+        );
     // The verb runner checks a verb against one realm's shapes and writes into one realm's
     // directories, so it runs only in a host of one realm. In a host of several, a refusal
     // answers in its place, and at every name of a verb's own (the resource map has none
@@ -641,7 +652,7 @@ fn host_space(realms: &[Realm]) -> Result<Arc<dyn Space>, DeclarationError> {
     code = code.bind(
         template("urn:resmud:verb:id:{verb}"),
         if one {
-            runner::runner(first.clone())
+            runner::runner(first.clone(), turn)
         } else {
             runner::several_realms()
         },

@@ -480,3 +480,168 @@ fn a_go_and_a_verb_on_one_character_at_once_lose_neither() {
         }
     }
 }
+
+/// Two lines alice sends together, the second `wait` milliseconds after the first, and what each
+/// was answered. A refusal is a Conflict in plain words.
+fn together(w: &World, lines: [&str; 2], wait: u64) -> [Result<String, String>; 2] {
+    let alice = w.alice();
+    let barrier = Barrier::new(2);
+    let send = |line: &str, wait: u64| {
+        barrier.wait();
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        block_on(
+            w.kernel
+                .issue_in(repl(line), &alice, resmud::corridor("alice")),
+        )
+        .map(|rep| String::from_utf8(rep.bytes).unwrap())
+        .map_err(|e| {
+            assert!(matches!(e, Error::Conflict(_)), "{line}: {e:?}");
+            let said = resmud::refusal(&e);
+            assert!(resmud::is_plain(&said), "{line}: {said}");
+            said
+        })
+    };
+    std::thread::scope(|s| {
+        let first = s.spawn(|| send(lines[0], 0));
+        let second = s.spawn(|| send(lines[1], wait));
+        [first.join().unwrap(), second.join().unwrap()]
+    })
+}
+
+/// bsletten/resmud#24: the lamp is in two places, as a take that stopped halfway leaves it, and
+/// alice sends a take and a drop of it together. Before the moves took turns, each took the lamp
+/// out of where the other meant to leave it: both answered success and it was nowhere. Now the
+/// lamp ends in one place, and it is where the move that went last put it.
+#[test]
+fn a_take_and_a_drop_at_once_of_a_thing_in_two_places_leave_it_in_one() {
+    let w = World::new();
+    let contents = w.realm.fs_scope("write", "content");
+    let half = Capability::scoped(
+        w.alice()
+            .scopes()
+            .unwrap()
+            .iter()
+            .filter(|s| **s != contents)
+            .cloned(),
+    );
+    let (take, drop) = (
+        "sink urn:resmud:verb:name:take lamp",
+        "sink urn:resmud:verb:name:drop lamp",
+    );
+    for round in 0..12u64 {
+        w.play_as(take, &half, resmud::corridor("alice"))
+            .unwrap_err();
+        assert!(lists_lamp(&w, "carries/alice.ttl") && lists_lamp(&w, "content/kitchen.ttl"));
+        let lines = if round % 2 == 0 {
+            [take, drop]
+        } else {
+            [drop, take]
+        };
+        let answers = together(&w, lines, (round / 2) * 4);
+        let (mine, kitchen) = (
+            lists_lamp(&w, "carries/alice.ttl"),
+            lists_lamp(&w, "content/kitchen.ttl"),
+        );
+        assert!(
+            mine != kitchen,
+            "round {round}: {lines:?} {answers:?}: carried {mine}, in the kitchen {kitchen}"
+        );
+        assert!(
+            answers.iter().any(Result::is_ok),
+            "round {round}: {answers:?}"
+        );
+        // The next round starts with the lamp in the kitchen.
+        if mine {
+            w.play(drop).unwrap();
+        }
+    }
+}
+
+/// Two verbs placing one thing in two rooms at once (CR-02 of the phase 3 review): one places it,
+/// and the other is refused as it would be a moment later.
+#[test]
+fn two_verbs_placing_one_thing_at_once_place_it_once() {
+    for round in 0..8u64 {
+        let w = World::new();
+        std::fs::write(
+            w.path("thing/pebble.ttl"),
+            "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+             @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\
+             <urn:resmud:thing:id:pebble> a rm:Item ; rdfs:label \"pebble\" ;\n    \
+             rm:description \"A smooth grey pebble.\" .\n",
+        )
+        .unwrap();
+        for room in ["kitchen", "garden"] {
+            w.publish(
+                &format!("put-{room}"),
+                &format!(
+                    r#"(graph
+  (prefix (rms "https://iriref.org/resmud/space#"))
+  ((iri "urn:resmud:room:id:{room}") rms:contains (iri "urn:resmud:thing:id:pebble")))"#
+                ),
+            );
+        }
+        let answers = together(
+            &w,
+            [
+                "sink urn:resmud:verb:id:put-kitchen",
+                "sink urn:resmud:verb:id:put-garden",
+            ],
+            round % 4,
+        );
+        let held = ["kitchen", "garden"]
+            .iter()
+            .filter(|room| {
+                w.file(&format!("content/{room}.ttl"))
+                    .contains("urn:resmud:thing:id:pebble")
+            })
+            .count();
+        assert_eq!(held, 1, "round {round}: {answers:?}");
+        let refused: Vec<_> = answers.iter().filter_map(|a| a.as_ref().err()).collect();
+        assert_eq!(refused.len(), 1, "round {round}: {answers:?}");
+        assert!(
+            refused[0].starts_with("The pebble is already somewhere else, so the verb put-"),
+            "{}",
+            refused[0]
+        );
+    }
+}
+
+/// Two verbs that each create a thing at once: both run, and the world's list, one file with no
+/// `if-match` on its write, names both.
+#[test]
+fn two_verbs_creating_things_at_once_are_both_in_the_worlds_list() {
+    let w = World::new();
+    for round in 0..8u64 {
+        let things = [format!("pebble-{round}"), format!("shell-{round}")];
+        for thing in &things {
+            w.publish(
+                &format!("make-{thing}"),
+                &format!(
+                    r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:thing:id:{thing}") a rm:Item)
+  ((iri "urn:resmud:thing:id:{thing}") rdfs:label "{thing}")
+  ((iri "urn:resmud:thing:id:{thing}") rm:description "Smooth and grey."))"#
+                ),
+            );
+        }
+        let lines = things
+            .clone()
+            .map(|thing| format!("sink urn:resmud:verb:id:make-{thing}"));
+        let answers = together(&w, [&lines[0], &lines[1]], round % 4);
+        assert!(
+            answers.iter().all(Result::is_ok),
+            "round {round}: {answers:?}"
+        );
+        let world = w.file("world.txt");
+        for thing in &things {
+            assert!(
+                world
+                    .lines()
+                    .any(|l| l == format!("urn:resmud:thing:id:{thing}")),
+                "round {round}: {thing} is not in the world's list: {world}"
+            );
+        }
+    }
+}

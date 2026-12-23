@@ -20,10 +20,9 @@
 #   in two places. The plan's own placements count like any other: a thing the plan creates
 #   is held nowhere yet, but placing it twice is still twice.
 #
-# It reads the atoms as they are when it runs. Two verbs running at once each read the other's
-# atom before the other writes it, so both can pass and both write: nothing here, or in a
-# single file's if-match, makes the check and the write one step. See "Open decision: one
-# claim per thing" in docs/design/smallest-playable.md.
+# It reads the atoms as they are when it runs, and nothing here, or in a single file's if-match,
+# makes the check and the write one step. The runner's turn does: one move or verb at a time in
+# a world (edge::Turn). See "Decided: one move at a time" in docs/design/smallest-playable.md.
 #
 # ?holder, ?how, ?plan and ?target are bound by the caller; the VALUES row only puts the bound
 # names in scope, which a binding needs.

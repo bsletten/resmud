@@ -89,8 +89,7 @@
 //! 1. The destination is written FIRST, then the thing is removed from the source, so a
 //!    failure between one move's two writes leaves the thing listed in two places, never
 //!    nowhere. A player who meets it is told so, in words, and told the move that puts it
-//!    right. That is a promise about one move. Two opposite moves of a thing already listed in
-//!    two places, run at once, can still leave it nowhere (item 3).
+//!    right.
 //! 2. Every write carries `if-match`: the content id of the atom as the edge read it, which
 //!    `ikigai-fs` (0.4.2) checks under a lock and refuses with `Conflict` when the file has
 //!    changed since. A destination that changed is read again and the move retried, a few
@@ -126,17 +125,14 @@
 //!    as its reads are current (item 4). It does not always leave the atoms as they were: the
 //!    source may have changed under it.
 //!
-//!    What the mend does not cover. The same move sent twice at once is mended, in every
-//!    round the tests run. One interleaving, read from the code and not observed, could still
-//!    lose the thing: a second move that looks after the first move's `put` and before its
-//!    remove sees the thing in both places, mends, and takes it out of the source, so the
-//!    first finds the source empty and takes back what it added. Opposite moves lose it
-//!    outright (bsletten/resmud#24, open, and older than this rule): while a thing is listed
-//!    in two places, a `take` and a `drop` of it sent at once each find it already where they
-//!    put it, so each mends by taking it out of where it was, which is where the other means
-//!    to leave it. Both answer success and no atom lists the thing. `if-match` cannot see
-//!    this, since each write is current against its own file. The proposed claim atom would
-//!    (the design's "Open decision: one claim per thing").
+//!    None of that orders two moves whose writes are to different files: each write is current
+//!    against its own, so `if-match` cannot see the other. While a thing was listed in two
+//!    places, a `take` and a `drop` of it sent at once each mended by taking it out of where
+//!    the other meant to leave it, and it was nowhere (bsletten/resmud#24). So the moves take
+//!    turns ([`Turn`]): `go`, `take`, `drop` and the verb runner each hold their world's one
+//!    turn from their first read to their last write. What is said here of a race then holds
+//!    of a writer outside the turn (an editor, or another process), and of a move that stopped
+//!    halfway, which the turn does not make one write.
 //! 4. Reading a file can itself end in `Conflict`. `ikigai-fs` keeps a cached read of a
 //!    file, and a read of it ends in `Conflict` ("changed while read", naming the file) when
 //!    another writer replaced the file and the kernel has not yet cut that cached read, which
@@ -188,6 +184,28 @@ use crate::sight::{admits, admits_named};
 use crate::{character_iri, iri, is_key, CAP_PLAY, DIRECTIONS, SPACE_VOCABULARY, VOCABULARY};
 
 const XSD_STRING: &str = "http://www.w3.org/2001/XMLSchema#string";
+
+/// Whose turn it is to change where things are, in one world: `go`, `take`, `drop` and the verb
+/// runner each hold it from their first read of the world to their last write, so what one of
+/// them judged is still so when it writes (bsletten/resmud#24). One per world, made with its
+/// space (`crate::realm_space`) and shared by the four; a clone is the same turn.
+///
+/// **Why this is code.** A lock is not a resource: it holds no state anyone may read, and no
+/// name, `if-match` or composition makes two files' writes one step. It is one
+/// kernel's alone, so it orders nothing between two kernels, or two processes, on one realm
+/// directory, which the design does not have.
+///
+/// It is async: a move that waits holds no thread. A move that is dropped gives it back.
+#[derive(Clone, Default)]
+pub struct Turn(std::sync::Arc<futures::lock::Mutex<()>>);
+
+impl Turn {
+    /// Wait for the turn, and hold it until the answer is dropped. Never called while the turn
+    /// is held: no move and no verb issues another.
+    pub(crate) async fn mine(&self) -> futures::lock::MutexGuard<'_, ()> {
+        self.0.lock().await
+    }
+}
 
 /// The refusal for a caller who plays no character of this realm.
 pub(crate) const NOT_PLAYING: &str =
@@ -1198,8 +1216,9 @@ async fn border(inv: &Invocation<'_>, me: &str, room: &str, bearing: &str) -> Re
 /// so the two would be demanded together, and a player who holds only `urn:cap:resmud:play`
 /// holds nothing beginning `urn:cap:resmud:play:`, and could not walk at all. `take` and
 /// `drop` keep the exact grant as their floor.
-pub fn go() -> AsyncFnEndpoint {
-    AsyncFnEndpoint::new("resmud-go", |inv| {
+pub fn go(turn: Turn) -> AsyncFnEndpoint {
+    AsyncFnEndpoint::new("resmud-go", move |inv| {
+        let turn = turn.clone();
         Box::pin(async move {
             let me = actor(inv)?;
             let bearing = word(inv)?.to_string();
@@ -1213,6 +1232,7 @@ pub fn go() -> AsyncFnEndpoint {
             }
             let me_iri = character_iri(&me);
             let file = format!("urn:file:character/{me}.ttl");
+            let _turn = turn.mine().await;
             for _ in 0..ATTEMPTS {
                 // Her atom's version first, and everything after it judged from where that
                 // version puts her.
@@ -1266,11 +1286,13 @@ pub fn go() -> AsyncFnEndpoint {
 }
 
 /// `urn:resmud:verb:name:take`: pick up a thing that is in your room (`content`: `lamp`).
-pub fn take() -> AsyncFnEndpoint {
-    AsyncFnEndpoint::new("resmud-take", |inv| {
+pub fn take(turn: Turn) -> AsyncFnEndpoint {
+    AsyncFnEndpoint::new("resmud-take", move |inv| {
+        let turn = turn.clone();
         Box::pin(async move {
             let me = actor(inv)?;
             let thing = thing_arg(inv)?;
+            let _turn = turn.mine().await;
             let room = placed(inv, &me).await?;
             let here = Holding::room(&room);
             let mine = Holding::carried(&me);
@@ -1317,11 +1339,13 @@ pub fn take() -> AsyncFnEndpoint {
 }
 
 /// `urn:resmud:verb:name:drop`: put down a thing you carry (`content`: `lamp`).
-pub fn drop() -> AsyncFnEndpoint {
-    AsyncFnEndpoint::new("resmud-drop", |inv| {
+pub fn drop(turn: Turn) -> AsyncFnEndpoint {
+    AsyncFnEndpoint::new("resmud-drop", move |inv| {
+        let turn = turn.clone();
         Box::pin(async move {
             let me = actor(inv)?;
             let thing = thing_arg(inv)?;
+            let _turn = turn.mine().await;
             let room = placed(inv, &me).await?;
             let mine = Holding::carried(&me);
             let here = Holding::room(&room);

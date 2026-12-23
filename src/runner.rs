@@ -66,10 +66,10 @@
 //!    directories (`holding::atoms`), never from the world's list, which a hand-written or
 //!    half-created atom is missing from. Step 6 checks again on every retry. A thing the same
 //!    plan creates is held nowhere yet, so creating and placing it once still runs. The check
-//!    reads and then the write writes, so two verbs at once can each pass before the other
-//!    writes and place one thing in two atoms: the `if-match` each write carries is on its
-//!    own file, and nothing compares the two (see "Open decision: one claim per thing" in the
-//!    design).
+//!    reads and then the write writes, and no single file's `if-match` makes the two one step,
+//!    so the runner holds its world's one turn from its first read of the world to its last
+//!    write (`edge::Turn`, which the moves share): of two verbs placing one thing at once, the
+//!    second is refused as it would be a moment later (bsletten/resmud#24).
 //! 6. **The write**: every atom, under the clamp. A new atom also joins the world's list. A
 //!    room or a character the verb creates gets its atom of where things are too (the room's
 //!    contents, what the character carries), written after it, so the clamp must cover both.
@@ -348,9 +348,8 @@ async fn verify(inv: &Invocation<'_>, verb: &str) -> Result<String> {
 /// query reads the plan and every other atom of where things are, listed from the realm's
 /// directories (`holding::atoms`), never from the world's list, which can miss one.
 ///
-/// It reads, then the runner writes: two verbs at once can each pass before the other writes,
-/// and both write. A single file's `if-match` cannot close that, since the two writes are to
-/// two different files (see "Open decision: one claim per thing" in the design).
+/// It reads, then the runner writes, and no single file's `if-match` makes the two one step,
+/// since two placements are to two different files. The runner's turn (`edge::Turn`) does.
 async fn held_elsewhere(
     inv: &Invocation<'_>,
     verb: &str,
@@ -643,11 +642,12 @@ pub fn several_realms() -> AsyncFnEndpoint {
     )
 }
 
-/// The runner, bound at `urn:resmud:verb:id:{verb}` in `realm`.
-pub fn runner(realm: Realm) -> AsyncFnEndpoint {
+/// The runner, bound at `urn:resmud:verb:id:{verb}` in `realm`, whose moves share `turn`.
+pub fn runner(realm: Realm, turn: crate::edge::Turn) -> AsyncFnEndpoint {
     let realm = Arc::new(realm);
     AsyncFnEndpoint::new("resmud-verb", move |inv| {
         let realm = Arc::clone(&realm);
+        let turn = turn.clone();
         Box::pin(async move {
             let verb = inv.bindings.get("verb").unwrap_or_default().to_string();
             if !is_key(&verb) {
@@ -680,6 +680,10 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
             .await?;
             let scopes = licensed(&realm, &grant);
             let clamp = inv.capability.attenuate(scopes.iter().map(String::as_str));
+
+            // The world is read from here to the last write, so no move and no other verb
+            // changes it in between (`edge::Turn`).
+            let _turn = turn.mine().await;
 
             // 3. The plan, and the atoms it rewrites. Every refusal comes before any write.
             let plan = format!("urn:resmud:verb:id:{verb}:plan");

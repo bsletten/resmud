@@ -50,8 +50,9 @@ ikigai-resolve = "0.8.0"
 # `Resolver` is an `#[async_trait]` trait, so implementing it needs the macro.
 async-trait = "0.1"
 # `block_on` for the resolver's one synchronous issue path (the engine itself drives the
-# async ones). Already in the graph through the engine.
-futures = { version = "0.3.31", default-features = false, features = ["executor"] }
+# async ones), and the async lock the moves take turns by (`edge::Turn`, which needs `std`).
+# Already in the graph through the engine.
+futures = { version = "0.3.31", default-features = false, features = ["executor", "std"] }
 
 [dev-dependencies]
 tempfile = "3.10"
