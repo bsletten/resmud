@@ -229,13 +229,35 @@ fn read_only(inv: &Invocation<'_>, what: &str) -> Result<()> {
     }
 }
 
-/// The closure of thing `thing` in realm `realm`, as sorted N-Triples.
-async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<String> {
-    let name = format!("urn:resmud:thing:id:{thing}");
-    let who = said(inv, realm).await;
+/// What a realm's reasoning made of a thing.
+pub(crate) enum Closure {
+    /// What the thing is, in core terms, as sorted N-Triples.
+    Known(String),
+    /// The thing's own description is what stops the realm from judging it, and why. What fails
+    /// for every thing alike (an entailment or a vocabulary that cannot be read) is an error
+    /// instead.
+    Unjudged(String),
+}
+
+/// The closure of thing `thing` in realm `realm`, read by its own atom and home realm.
+async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<Closure> {
     // The thing's home realm, from the realms' world lists; one no list holds has no home,
     // and no vocabulary to read it by, so it is not judged.
-    let home = read_text(inv, &format!("{name}:realm")).await?;
+    let home = read_text(inv, &format!("urn:resmud:thing:id:{thing}:realm")).await?;
+    closure_from(inv, realm, thing, &home, None).await
+}
+
+/// The closure in realm `realm` of thing `thing`, whose home realm is `home`, as `candidate`
+/// describes it (a verb's rewrite, not written yet) or, with none, as its atom does.
+pub(crate) async fn closure_from(
+    inv: &Invocation<'_>,
+    realm: &str,
+    thing: &str,
+    home: &str,
+    candidate: Option<&str>,
+) -> Result<Closure> {
+    let name = format!("urn:resmud:thing:id:{thing}");
+    let who = said(inv, realm).await;
     // The realm's reasoning: the query its atom names, read as the realm serves it.
     let named = select(
         inv,
@@ -257,14 +279,17 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
     let entailment = read_text(inv, entailment)
         .await
         .map_err(|_| unjudged(&who, thing, "its way to reason cannot be read"))?;
-    let atom = match inv.source(&iri(&name)).await {
-        Ok(atom) => atom.bytes,
-        Err(Error::NotFound(_)) => {
-            return Err(Error::NotFound(format!(
-                "there is no {thing} here for {who} to judge"
-            )))
-        }
-        Err(e) => return Err(e),
+    let atom = match candidate {
+        Some(candidate) => candidate.as_bytes().to_vec(),
+        None => match inv.source(&iri(&name)).await {
+            Ok(atom) => atom.bytes,
+            Err(Error::NotFound(_)) => {
+                return Err(Error::NotFound(format!(
+                    "there is no {thing} here for {who} to judge"
+                )))
+            }
+            Err(e) => return Err(e),
+        },
     };
     let home = format!("urn:resmud:realm:id:{home}:vocabulary");
     let mut graphs = vec![(name.clone(), atom)];
@@ -291,10 +316,8 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
         .lines()
         .any(|line| line.split_whitespace().nth(1) == Some(unfollowed.as_str()))
     {
-        return Err(unjudged(
-            &who,
-            thing,
-            "it is described in words its way to reason cannot follow",
+        return Ok(Closure::Unjudged(
+            "it is described in words its way to reason cannot follow".into(),
         ));
     }
     // A word no vocabulary it is read by explains: the projection below would drop it unread,
@@ -316,11 +339,9 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
         .collect();
     let unexplained = construct_confined(inv, unexplained, judged, json!({})).await?;
     if !unexplained.trim().is_empty() {
-        return Err(unjudged(
-            &who,
-            thing,
-            &format!("it is described in words the {thing}'s own realm does not explain"),
-        ));
+        return Ok(Closure::Unjudged(format!(
+            "it is described in words the {thing}'s own realm does not explain"
+        )));
     }
     let projection = read_text(inv, "urn:resmud:query:id:closure").await?;
     let closure = construct_confined(
@@ -337,9 +358,9 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, thing: &str) -> Result<St
     lines.sort_unstable();
     lines.dedup();
     if lines.is_empty() {
-        return Err(unjudged(&who, thing, "nothing is said about what it is"));
+        return Ok(Closure::Unjudged("nothing is said about what it is".into()));
     }
-    Ok(lines.join("\n") + "\n")
+    Ok(Closure::Known(lines.join("\n") + "\n"))
 }
 
 /// The endpoint at `urn:resmud:realm:id:{realm}:closure:thing:id:{thing}`, for a host of
@@ -350,7 +371,12 @@ pub(crate) fn closure(realms: Vec<String>) -> AsyncFnEndpoint {
         Box::pin(async move {
             read_only(inv, "a thing's closure")?;
             let (realm, thing) = keys(inv, &realms)?;
-            let closure = closure_of(inv, &realm, &thing).await?;
+            let closure = match closure_of(inv, &realm, &thing).await? {
+                Closure::Known(closure) => closure,
+                Closure::Unjudged(why) => {
+                    return Err(unjudged(&said(inv, &realm).await, &thing, &why))
+                }
+            };
             Ok(Representation::new(
                 ReprType::new(N_TRIPLES),
                 closure.into_bytes(),

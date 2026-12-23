@@ -50,6 +50,10 @@
 //!    so a shape it cannot read never passes a write. Both are stored queries; the runner
 //!    runs the two in the same confined corridor and joins their lines, which is code only
 //!    because one stored query cannot run another.
+//!    A thing is refused too, as `InvalidArgument`, when the realm could not judge it as the
+//!    verb would leave it, by the reasoning its customs use (`customs::closure_from`): "the
+//!    verb shine does not run, because the realm could not judge the gem it would leave: it is
+//!    described in words the gem's own realm does not explain".
 //!    Before that, an atom of where things are is refused as `Conflict` if the plan places a
 //!    thing another holder already holds, or places one thing with two holders (the stored
 //!    `held` query): "the lamp is already somewhere else, so the verb stash does not run",
@@ -469,6 +473,7 @@ async fn condition(
 #[allow(clippy::too_many_arguments)]
 async fn patched(
     inv: &Invocation<'_>,
+    realm: &str,
     verb: &str,
     atom: &Atom,
     plan: &str,
@@ -538,6 +543,24 @@ async fn patched(
                 refused.join("; ")
             ),
         });
+    }
+    // And a thing this realm could not judge afterwards is not written: customs refuse to
+    // guess at a word nothing explains, so no crossing could ever admit what the verb made.
+    // The runner serves one realm, so that realm is the thing's home. Code for the same reason
+    // the shapes' check is: the candidate is in no file yet, so no name answers its closure.
+    if atom.kind == "thing" {
+        let judged =
+            crate::customs::closure_from(inv, realm, &atom.key, realm, Some(&candidate)).await?;
+        if let crate::customs::Closure::Unjudged(why) = judged {
+            return Err(Error::InvalidArgument {
+                name: "plan".into(),
+                detail: format!(
+                    "the verb {verb} does not run, because the realm could not judge the {} it \
+                     would leave: {why}",
+                    atom.key
+                ),
+            });
+        }
     }
     Ok((candidate, read, condition))
 }
@@ -708,7 +731,8 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
             let shapes = inv.source(&iri(&realm.shape_iri())).await?.bytes;
             let mut written = Vec::new();
             for atom in atoms {
-                let patch = patched(inv, &verb, &atom, &plan, &target, &shapes, &born).await?;
+                let patch =
+                    patched(inv, &realm.id, &verb, &atom, &plan, &target, &shapes, &born).await?;
                 written.push((atom, patch));
             }
 
@@ -760,7 +784,8 @@ pub fn runner(realm: Realm) -> AsyncFnEndpoint {
                     }
                     attempts += 1;
                     (candidate, read, condition) =
-                        patched(inv, &verb, &atom, &plan, &target, &shapes, &born).await?;
+                        patched(inv, &realm.id, &verb, &atom, &plan, &target, &shapes, &born)
+                            .await?;
                 }
                 if read.is_none() {
                     created.push(atom.name.clone());
