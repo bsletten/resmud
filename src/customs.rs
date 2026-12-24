@@ -23,8 +23,8 @@
 //!   its player's capability, standing or author, and never a face.
 //! - **The listing** (`urn:resmud:realm:id:{realm}:listing:thing:id:{thing}`) is what a room's
 //!   text and an inventory read of each thing: the customs answer or, for a thing whose own
-//!   description stops the realm from judging it, nothing at all. So one such thing is left out
-//!   and the rest is shown, as `take`, `drop` and a look at its name already have it. It never
+//!   description stops the realm from judging it, or that has no file of its own, nothing at
+//!   all. So one such thing is left out and the rest is shown, as `take`, `drop` and a look at its name already have it. It never
 //!   admits: no answer is no `rml:customs`. What stops the realm from judging anything (its
 //!   shapes, its entailment or a vocabulary cannot be read) is still an error, so a broken
 //!   realm never reads as an empty one. Code, because no composition catches a refusal.
@@ -282,7 +282,46 @@ pub(crate) enum Closure {
     /// The thing's own description is what stops the realm from judging it, and why. What fails
     /// for every thing alike (an entailment or a vocabulary that cannot be read) is an error
     /// instead.
-    Unjudged(String),
+    Unjudged(Why),
+    /// It has no atom at all: a list names it, and no file describes it. The error is what a
+    /// read that needs it answers.
+    Missing(Error),
+}
+
+/// Why a subject's own description stops a realm from judging it.
+#[derive(Clone, Copy)]
+pub(crate) enum Why {
+    /// Schema the realm's reasoning does not follow.
+    Unfollowed,
+    /// A word no vocabulary it is read by explains.
+    Unexplained,
+    /// Nothing it says is about what it is.
+    Nothing,
+}
+
+impl Why {
+    /// The reason as a sentence says it of thing or character `key`, a `kind`.
+    pub(crate) fn of(self, kind: &str, key: &str) -> String {
+        match self {
+            Why::Unfollowed => "it is described in words its way to reason cannot follow".into(),
+            Why::Unexplained if kind == "thing" => {
+                format!("it is described in words the {key}'s own realm does not explain")
+            }
+            Why::Unexplained => {
+                "it is described in words the core vocabulary does not explain".into()
+            }
+            Why::Nothing => "nothing is said about what it is".into(),
+        }
+    }
+
+    /// The reason as it is said to the character it is about.
+    fn of_you(self) -> &'static str {
+        match self {
+            Why::Unfollowed => "you are described in words its way to reason cannot follow",
+            Why::Unexplained => "you are described in words the core vocabulary does not explain",
+            Why::Nothing => "nothing is said about what you are",
+        }
+    }
 }
 
 /// The closure of `kind` (`thing` or `character`) `thing` in realm `realm`, read by its own
@@ -292,7 +331,21 @@ async fn closure_of(inv: &Invocation<'_>, realm: &str, kind: &str, thing: &str) 
     // A thing's home realm, from the realms' world lists; one no list holds has no home, and
     // no vocabulary to read it by, so it is not judged. A character has no home realm at all.
     let home = if kind == "thing" {
-        Some(read_text(inv, &format!("urn:resmud:thing:id:{thing}:realm")).await?)
+        match read_text(inv, &format!("urn:resmud:thing:id:{thing}:realm")).await {
+            Ok(home) => Some(home),
+            // No list names it. With no atom either there is no such thing; with one, it is a
+            // thing with no home, which is the error.
+            Err(e @ Error::NotFound(_)) => {
+                return match inv
+                    .source(&iri(&format!("urn:resmud:thing:id:{thing}")))
+                    .await
+                {
+                    Err(Error::NotFound(_)) => Ok(Closure::Missing(e)),
+                    _ => Err(e),
+                }
+            }
+            Err(e) => return Err(e),
+        }
     } else {
         None
     };
@@ -337,9 +390,9 @@ pub(crate) async fn closure_from(
         None => match inv.source(&iri(&name)).await {
             Ok(atom) => atom.bytes,
             Err(Error::NotFound(_)) => {
-                return Err(Error::NotFound(format!(
+                return Ok(Closure::Missing(Error::NotFound(format!(
                     "there is no {thing} here for {who} to judge"
-                )))
+                ))))
             }
             Err(e) => return Err(e),
         },
@@ -370,9 +423,7 @@ pub(crate) async fn closure_from(
         .lines()
         .any(|line| line.split_whitespace().nth(1) == Some(unfollowed.as_str()))
     {
-        return Ok(Closure::Unjudged(
-            "it is described in words its way to reason cannot follow".into(),
-        ));
+        return Ok(Closure::Unjudged(Why::Unfollowed));
     }
     // A word no vocabulary it is read by explains: the projection below would drop it unread,
     // so the closure would stop short of what the thing is and say nothing about it.
@@ -393,11 +444,7 @@ pub(crate) async fn closure_from(
         .collect();
     let unexplained = construct_confined(inv, unexplained, judged, json!({})).await?;
     if !unexplained.trim().is_empty() {
-        return Ok(Closure::Unjudged(if home.is_some() {
-            format!("it is described in words the {thing}'s own realm does not explain")
-        } else {
-            "it is described in words the core vocabulary does not explain".into()
-        }));
+        return Ok(Closure::Unjudged(Why::Unexplained));
     }
     let projection = read_text(inv, "urn:resmud:query:id:closure").await?;
     let closure = construct_confined(
@@ -414,7 +461,7 @@ pub(crate) async fn closure_from(
     lines.sort_unstable();
     lines.dedup();
     if lines.is_empty() {
-        return Ok(Closure::Unjudged("nothing is said about what it is".into()));
+        return Ok(Closure::Unjudged(Why::Nothing));
     }
     Ok(Closure::Known(lines.join("\n") + "\n"))
 }
@@ -432,8 +479,10 @@ pub(crate) fn closure(realms: Vec<String>, kind: &'static str) -> AsyncFnEndpoin
             let closure = match closure_of(inv, &realm, kind, &thing).await? {
                 Closure::Known(closure) => closure,
                 Closure::Unjudged(why) => {
-                    return Err(unjudged(&said(inv, &realm).await, &thing, &why))
+                    let why = why.of(kind, &thing);
+                    return Err(unjudged(&said(inv, &realm).await, &thing, &why));
                 }
+                Closure::Missing(e) => return Err(e),
             };
             Ok(Representation::new(ReprType::new(N_TRIPLES), closure.into_bytes()).cacheable())
         })
@@ -550,19 +599,32 @@ pub(crate) fn customs(realms: Vec<String>, kind: &'static str) -> AsyncFnEndpoin
     )
 }
 
-/// Whether it is thing `thing`'s own description that stops realm `realm` from judging it.
-/// Anything else is not the thing's doing.
+/// Why character `character`'s own description stops realm `realm` from judging her, said to
+/// her as the end of a sentence (", because you are described in words the core vocabulary does
+/// not explain"), or nothing when it is not her description that does. She can neither see nor
+/// mend her own atom, so without it she and whoever keeps the world are told only that she is
+/// stopped.
+pub(crate) async fn because(inv: &Invocation<'_>, realm: &str, character: &str) -> String {
+    match closure_of(inv, realm, "character", character).await {
+        Ok(Closure::Unjudged(why)) => format!(", because {}", why.of_you()),
+        _ => String::new(),
+    }
+}
+
+/// Whether it is thing `thing` itself that stops realm `realm` from judging it: its own
+/// description, or having none, no file of its own. Anything else is not the thing's doing.
 pub(crate) async fn unjudged_itself(inv: &Invocation<'_>, realm: &str, thing: &str) -> bool {
     matches!(
         closure_of(inv, realm, "thing", thing).await,
-        Ok(Closure::Unjudged(_))
+        Ok(Closure::Unjudged(_) | Closure::Missing(_))
     )
 }
 
 /// The endpoint at `urn:resmud:realm:id:{realm}:listing:thing:id:{thing}`, for a host of
 /// `realms`: the customs answer, or an empty graph for a thing that cannot be judged because of
-/// what it is itself (see the module). An empty answer is worked out again on every read: it
-/// stands on a refusal, which the kernel does not keep.
+/// what it is itself, or because it has no atom (see the module). An empty answer for a thing
+/// its description stops the realm from judging is worked out again on every read: it stands on
+/// a refusal, which the kernel does not keep.
 pub(crate) fn listing(realms: Vec<String>) -> AsyncFnEndpoint {
     AsyncFnEndpoint::new("resmud-listing", move |inv| {
         let realms = realms.clone();
@@ -587,8 +649,8 @@ pub(crate) fn listing(realms: Vec<String>) -> AsyncFnEndpoint {
             .title("What a realm lists of a thing")
             .summary(
                 "The realm's customs over the thing, or nothing when the thing's own \
-                 description stops the realm from judging it, so a list leaves out that thing \
-                 and shows the rest.",
+                 description stops the realm from judging it or it has no file, so a list \
+                 leaves out that thing and shows the rest.",
             )
             .verb(Verb::Source)
             .verb(Verb::Meta)

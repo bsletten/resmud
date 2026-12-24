@@ -437,8 +437,8 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
             "place",
             "urn:resmud:character:id:{character}",
         ),
-        // What a character carries: the carries atom, the atoms of the things it lists and
-        // each thing's customs in the realm she is in, never the world.
+        // What a character carries: the carries atom, and each thing's customs and face in
+        // the realm she is in, never the world.
         query_in(
             "urn:resmud:character:id:{character}:carries:graph",
             "carries-graph",
@@ -514,8 +514,8 @@ fn map_of(realms: &[Realm]) -> Result<AliasTable, DeclarationError> {
             "description",
             "urn:resmud:room:id:{room}",
         ),
-        // What a room holds: the contents atom, the atoms of the things it lists and each
-        // thing's customs in the room's own realm, never the world.
+        // What a room holds: the contents atom, and each thing's customs and face in the
+        // room's own realm, never the world.
         query_in(
             "urn:resmud:room:id:{room}:content:graph",
             "content-graph",

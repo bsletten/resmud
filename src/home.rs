@@ -282,8 +282,15 @@ fn cannot_act(room: &str, why: impl std::fmt::Display) -> Error {
 
 /// The refusal for a character in room `room` that realm `realm` cannot judge: fail closed. It
 /// says to try again only when `transient` (`Error::is_transient`, ikigai-core's own judgment)
-/// says trying again can help (D-15).
-async fn unjudged(inv: &Invocation<'_>, room: &str, realm: &str, transient: bool) -> Error {
+/// says trying again can help (D-15), and why when it is what character `me`'s own atom says
+/// that stops it.
+async fn unjudged(
+    inv: &Invocation<'_>,
+    me: &str,
+    room: &str,
+    realm: &str,
+    transient: bool,
+) -> Error {
     let who = crate::customs::said(inv, realm).await;
     if transient {
         cannot_act(
@@ -291,7 +298,8 @@ async fn unjudged(inv: &Invocation<'_>, room: &str, realm: &str, transient: bool
             format!("{who} could not judge what you are just now, so try again"),
         )
     } else {
-        cannot_act(room, format!("{who} cannot judge what you are"))
+        let because = crate::customs::because(inv, realm, me).await;
+        cannot_act(room, format!("{who} cannot judge what you are{because}"))
     }
 }
 
@@ -369,7 +377,7 @@ pub(crate) fn place() -> AsyncFnEndpoint {
             let answer = match inv.source(&iri(&customs)).await {
                 Ok(answer) => answer,
                 Err(e) if read_again(&e) => return Err(e),
-                Err(e) => return Err(unjudged(inv, &room, &realm, e.is_transient()).await),
+                Err(e) => return Err(unjudged(inv, &key, &room, &realm, e.is_transient()).await),
             };
             if admits_named(&answer.bytes, &realm, &name) {
                 return Ok(text(room).cacheable());
@@ -390,9 +398,9 @@ pub(crate) fn place() -> AsyncFnEndpoint {
             match refusals {
                 Ok(lines) if !lines.is_empty() => Err(cannot_act(&room, lines.join("; "))),
                 Err(e) if read_again(&e) => Err(e),
-                Err(e) => Err(unjudged(inv, &room, &realm, e.is_transient()).await),
+                Err(e) => Err(unjudged(inv, &key, &room, &realm, e.is_transient()).await),
                 // An answer that neither admits her nor says why: the state saying no.
-                Ok(_) => Err(unjudged(inv, &room, &realm, false).await),
+                Ok(_) => Err(unjudged(inv, &key, &room, &realm, false).await),
             }
         })
     })

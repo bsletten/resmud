@@ -1055,7 +1055,12 @@ async fn traveler(inv: &Invocation<'_>, me: &str, there: &str, bearing: &str) ->
     let answer = match inv.source(&iri(&name)).await {
         Ok(answer) => answer,
         Err(e) if read_again(&e) => return Err(e),
-        Err(e) => return Err(could_not_judge(inv, there, bearing, "what you are", &e).await),
+        // When it is what her own atom says that stops them, the sentence says so.
+        Err(e) => {
+            let because = crate::customs::because(inv, there, me).await;
+            let what = format!("what you are{because}");
+            return Err(could_not_judge(inv, there, bearing, &what, &e).await);
+        }
     };
     if admits_named(&answer.bytes, there, &character_iri(me)) {
         return Ok(());

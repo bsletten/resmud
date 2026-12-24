@@ -11,9 +11,8 @@
 #
 # A thing is said by its face in that realm (`rml:face`, `…:face:thing:id:{thing}`, D-02): its
 # own label and description at home, and the realm's words for what it is elsewhere. Only the
-# face the realm computes counts, and only its words in that face's own graph (D-18): the
-# thing's own atom is among the graphs too, and a face it names, or words of its own about the
-# realm's face, are never said.
+# face the realm computes counts, and only its words in that face's own graph (D-18): a
+# face the thing's own atom names, or words of its own about the realm's face, are never said.
 #
 # What can be taken is what `take` picks up: any thing the room contains, by its name
 # (urn:resmud:thing:id:), whatever class its atom says it is. A thing may say what it is only in

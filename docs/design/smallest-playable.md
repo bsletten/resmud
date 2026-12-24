@@ -353,6 +353,10 @@ A verb that creates a character can say where it is: the placing triple
 `<room> rms:contains <character>` is written to the character's own atom (see
 [What the build changed](#what-the-build-changed)).
 
+A list can also name a thing that has no file. That thing is not there: the look and the inventory
+leave it out and say the rest, on the thing's own NotFound only, and it is shown once a verb makes
+it.
+
 ## Economics
 
 - **Cacheable:** the room text and its parts, the place, the inventory, the affordances, the plan,
