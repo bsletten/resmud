@@ -180,8 +180,8 @@ pub fn seen() -> AsyncFnEndpoint {
 /// At home (the realm whose world list names the thing, `urn:resmud:thing:id:{thing}:realm`)
 /// the thing is shown as it is: the face atom is not read, and the query is given an empty
 /// graph in its place, so no entry can apply. A realm with no face atom shows everything as it
-/// is. A thing whose own description stops the realm from judging it has no face there: the
-/// answer is empty, and never an error a whole look would fail on.
+/// is. A thing whose own description stops the realm from judging it, or that has no file of
+/// its own, has no face there: the answer is empty, and never an error a whole look would fail on.
 ///
 /// **Why this is code.** Whether the face atom is read at all depends on an answer, the
 /// thing's home realm; the query takes the thing only as `bindings=`, which no named request
@@ -194,17 +194,24 @@ pub(crate) fn face(realms: Vec<String>) -> AsyncFnEndpoint {
             customs::read_only(inv, "a thing's face")?;
             let (realm, thing) = customs::keys(inv, &realms, "thing")?;
             let name = format!("urn:resmud:thing:id:{thing}");
-            let home =
-                String::from_utf8_lossy(&inv.source(&iri(&format!("{name}:realm"))).await?.bytes)
-                    .trim()
-                    .to_string();
+            // What a thing with no face answers: no words, so a list that reads its face shows
+            // the rest without it.
+            let faceless = || Representation::new(ReprType::new(N_TRIPLES), Vec::new()).cacheable();
+            let home = match inv.source(&iri(&format!("{name}:realm"))).await {
+                Ok(home) => String::from_utf8_lossy(&home.bytes).trim().to_string(),
+                // No list names it, and it has no file.
+                Err(_) if customs::unjudged_itself(inv, &realm, &thing).await => {
+                    return Ok(faceless())
+                }
+                Err(e) => return Err(e),
+            };
             let hub = format!("urn:resmud:realm:id:{realm}:closure:thing:id:{thing}");
             let closure = match inv.source(&iri(&hub)).await {
                 Ok(answer) => answer.bytes,
-                // A thing whose own description stops the realm from judging it has no face
-                // there: no words, so a list that reads its face shows the rest without it.
+                // A thing whose own description stops the realm from judging it, or that has no
+                // file, has no face there.
                 Err(_) if customs::unjudged_itself(inv, &realm, &thing).await => {
-                    return Ok(Representation::new(ReprType::new(N_TRIPLES), Vec::new()).cacheable())
+                    return Ok(faceless())
                 }
                 Err(e) => return Err(e),
             };

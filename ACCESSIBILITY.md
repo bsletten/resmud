@@ -223,7 +223,10 @@ What the build now holds, and how:
   realm that admits her already, a thing whose own description stops the realm from judging it is
   not there: the look and the inventory leave it out and say everything else, and a look at its
   name, a take and a drop refuse it as a thing that is not there
-  (`a_thing_the_realm_cannot_judge_is_left_out_and_the_rest_is_shown`). When it is the realm's own
+  (`a_thing_the_realm_cannot_judge_is_left_out_and_the_rest_is_shown`), and so is a thing a list
+  names that has no file of its own (`tests/holding.rs`,
+  `a_listed_thing_with_no_file_is_left_out_and_the_rest_is_shown`; `tests/travel.rs`,
+  `a_thing_with_no_file_is_left_out_in_a_world_of_several_realms`). When it is the realm's own
   rules or reasoning that cannot be read, so that nothing in it could be judged, the look and the
   inventory are refused whole (`Something went wrong in the realm: try again, and if it keeps
   happening, tell the realm's operator.`) rather than shown as empty
@@ -248,7 +251,11 @@ What the build now holds, and how:
   (`a_character_the_realm_she_stands_in_refuses_may_still_leave`,
   `a_character_the_realm_she_stands_in_refuses_leaves_only_into_a_realm_that_admits_her`). A
   realm that cannot judge her says so, and says to try again only when that can help (`You
-  cannot act in the glade: the grove cannot judge what you are.`). A character the realm admits
+  cannot act in the glade: the grove cannot judge what you are.`). When it is what her own file
+  says that stops it, the refusal says that too, there and at every border, and does not name the
+  word (`You cannot act in the glade: the grove cannot judge what you are, because you are
+  described in words the core vocabulary does not explain.`;
+  `a_traveler_described_in_an_unexplained_word_is_told_why`). A character the realm admits
   plays as before, and so does every character in a world of one realm.
 - **The first realm's own verbs cannot make a declared weapon.** Its customs are among its
   shapes, so the verb runner refuses a verb that makes a thing that says it is a weapon, in the
@@ -400,3 +407,4 @@ technology, if you are comfortable sharing them. Anything security-sensitive goe
 | 2026-12-22 | A thing its realm cannot judge, because of a word in its own description, is left out of the look and the inventory, which say everything else; before, travel's customs would have refused the whole look over it (`tests/travel.rs`, `a_thing_the_realm_cannot_judge_is_left_out_and_the_rest_is_shown`). |
 | 2026-12-23 | A verb that would leave a character no realm could judge is refused before anything is written, as one that would leave such a thing is; and a thing its realm cannot judge has no face there, so it is still left out of the look and the inventory without hiding the rest. |
 | 2026-12-23 | Moves and verbs in one world run one at a time, so two sent at the same moment read as one after the other. A take and a drop of a thing in two places no longer lose it (bsletten/resmud#24), two verbs no longer place one thing twice, a verb that creates a thing is no longer refused in a file's own words because another did so at the same moment, and a take can no longer finish against a place she has left: the limitation that said so is gone. |
+| 2026-12-23 | A thing a room or a character's list names that has no file is left out of the look and the inventory, which say everything else; before, the whole look was refused over it. A character whose own file is what stops a realm from judging her is told so (`You cannot go west: the first realm cannot judge what you are, because you are described in words the core vocabulary does not explain, so you did not go.`); she is still refused. |

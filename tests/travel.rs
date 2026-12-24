@@ -493,6 +493,105 @@ fn a_thing_the_realm_cannot_judge_is_left_out_and_the_rest_is_shown() {
     }
 }
 
+/// The same for a thing with no file at all, in a world of several realms: no realm's list
+/// names the ghost, and the pebble's file is removed while the world is open. The look and the
+/// inventory leave each out and say the rest.
+#[test]
+fn a_thing_with_no_file_is_left_out_in_a_world_of_several_realms() {
+    let glade = "<urn:resmud:room:id:glade> <https://iriref.org/resmud/space#contains> ";
+    for thing in ["ghost", "pebble"] {
+        let h = Host::traveling("glade", &["lamp", thing], |base| {
+            let dir = base.join("realm/grove/content");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join("glade.ttl"),
+                format!("{glade}<urn:resmud:thing:id:{thing}> .\n"),
+            )
+            .unwrap();
+            if thing == "pebble" {
+                let things = base.join("realm/grove/thing");
+                std::fs::create_dir_all(&things).unwrap();
+                std::fs::write(
+                    things.join("pebble.ttl"),
+                    "@prefix rm: <https://iriref.org/resmud/core#> .\n\
+                     <urn:resmud:thing:id:pebble> a rm:Item .\n",
+                )
+                .unwrap();
+                let list = base.join("realm/grove/world.txt");
+                let mut world = std::fs::read_to_string(&list).unwrap();
+                world.push_str("urn:resmud:thing:id:pebble\n");
+                std::fs::write(list, world).unwrap();
+            }
+        });
+        if thing == "pebble" {
+            std::fs::remove_file(h.path("realm/grove/thing/pebble.ttl")).unwrap();
+        }
+        assert_eq!(
+            inventory(&h),
+            "You carry the lamp. A brass lamp, dull with age.",
+            "{thing}"
+        );
+        let look = h.play("source urn:resmud:look").unwrap();
+        assert!(
+            look.contains("Nothing here can be taken."),
+            "{thing}: {look}"
+        );
+        assert!(look.contains("You carry the lamp."), "{thing}: {look}");
+        assert!(!look.contains(thing), "{thing}: {look}");
+    }
+}
+
+/// A character whose own file says something by a word core does not explain is refused at every
+/// border and wherever she stands (she could be a weapon in words nobody here reads), and each
+/// refusal says why, so whoever keeps the world knows her file is what to mend. Once it is
+/// mended she goes.
+#[test]
+fn a_traveler_described_in_an_unexplained_word_is_told_why() {
+    let world = |extra: &str| {
+        let atom = format!(
+            "@prefix rm:   <https://iriref.org/resmud/core#> .\n\
+             @prefix rms:  <https://iriref.org/resmud/space#> .\n\
+             @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n\n\
+             <urn:resmud:character:id:golem> a rm:Character ;\n    \
+             rdfs:label \"golem\" ;{extra}\n    \
+             rm:description \"A golem of river clay.\" .\n\n\
+             <urn:resmud:room:id:glade> rms:contains <urn:resmud:character:id:golem> .\n"
+        );
+        Host::traveling("glade", &[], move |base| {
+            std::fs::write(base.join("character/golem.ttl"), atom).unwrap();
+            std::fs::write(base.join("carries/golem.ttl"), "").unwrap();
+        })
+    };
+    let h = world(" <urn:example:mood> \"gloomy\" ;");
+    let before = h.everything();
+    for (line, want) in [
+        (
+            "sink urn:resmud:verb:name:go west",
+            "You cannot go west: the first realm cannot judge what you are, because you are \
+             described in words the core vocabulary does not explain, so you did not go.",
+        ),
+        (
+            "source urn:resmud:look",
+            "You cannot act in the glade: the grove cannot judge what you are, because you are \
+             described in words the core vocabulary does not explain.",
+        ),
+    ] {
+        let refused = h.play_golem(line);
+        assert!(
+            matches!(refused, Err(resmud::ikigai_core::Error::Conflict(_))),
+            "{line}: {refused:?}"
+        );
+        assert_eq!(said(&refused), want, "{line}");
+    }
+    assert_eq!(before, h.everything(), "something was written");
+
+    let h = world("");
+    assert_eq!(
+        h.play_golem("sink urn:resmud:verb:name:go west").unwrap(),
+        "You go west, to the garden."
+    );
+}
+
 /// D-15: a carried thing no realm can ever judge refuses the crossing in plain words that name
 /// it, and never says "try again", which could not help: one with no atom at all (the ghost),
 /// and one described in words the first realm's reasoning cannot follow (the stick of CR-01).
@@ -1364,7 +1463,8 @@ fn a_golem_that_says_what_it_is_through_its_own_word_for_type_is_refused_at_the_
     );
     assert_eq!(
         said(&refused),
-        "You cannot go west: the first realm cannot judge what you are, so you did not go."
+        "You cannot go west: the first realm cannot judge what you are, because you are described \
+         in words the core vocabulary does not explain, so you did not go."
     );
     assert_eq!(before, h.everything(), "something was written");
 }
@@ -1406,7 +1506,8 @@ fn a_traveler_no_realm_can_judge_is_told_so_of_herself() {
     );
     assert_eq!(
         said(&refused),
-        "You cannot go west: the first realm cannot judge what you are, so you did not go."
+        "You cannot go west: the first realm cannot judge what you are, because you are described \
+         in words its way to reason cannot follow, so you did not go."
     );
     let refused = h.play_golem("source urn:resmud:look");
     assert!(
@@ -1415,7 +1516,8 @@ fn a_traveler_no_realm_can_judge_is_told_so_of_herself() {
     );
     assert_eq!(
         said(&refused),
-        "You cannot act in the glade: the grove cannot judge what you are."
+        "You cannot act in the glade: the grove cannot judge what you are, because you are \
+         described in words its way to reason cannot follow."
     );
     assert_eq!(before, h.everything(), "something was written");
 }

@@ -565,6 +565,7 @@ async fn patched(
         let what = (atom.kind.as_str(), atom.key.as_str());
         let judged = crate::customs::closure_from(inv, realm, what, home, Some(&candidate)).await?;
         if let crate::customs::Closure::Unjudged(why) = judged {
+            let why = why.of(&atom.kind, &atom.key);
             return Err(Error::InvalidArgument {
                 name: "plan".into(),
                 detail: format!(

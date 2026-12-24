@@ -607,3 +607,83 @@ fn a_rooms_text_offers_only_things_to_take() {
         "Nothing here can be taken."
     );
 }
+
+/// The `first` realm, where the kitchen's contents and what alice carries each also list
+/// `thing`.
+fn also_listing(thing: &str) -> World {
+    let w = World::new();
+    for (rel, held) in [
+        (
+            "content/kitchen.ttl",
+            "<urn:resmud:room:id:kitchen> <https://iriref.org/resmud/space#contains>",
+        ),
+        (
+            "carries/alice.ttl",
+            "<urn:resmud:character:id:alice> <https://iriref.org/resmud/core#carries>",
+        ),
+    ] {
+        let atom = w.file(rel) + &format!("\n{held} <urn:resmud:thing:id:{thing}> .\n");
+        std::fs::write(w.path(rel), atom).unwrap();
+    }
+    w
+}
+
+/// A list can name a thing that has no file: written by hand, or its file since removed. That
+/// thing is not there, and hides nothing else: the look and the inventory leave it out and say
+/// the rest, and a take, a drop and a look at its name refuse it.
+#[test]
+fn a_listed_thing_with_no_file_is_left_out_and_the_rest_is_shown() {
+    let plain = World::new().play("source urn:resmud:look").unwrap();
+    assert!(plain.contains("You see the lamp."), "{plain}");
+    let w = also_listing("ghost");
+    // Twice: worked out, and then as it was kept.
+    for _ in 0..2 {
+        assert_eq!(w.play("source urn:resmud:look").unwrap(), plain);
+        assert_eq!(
+            w.play("source urn:resmud:character:id:alice:inventory")
+                .unwrap(),
+            "You carry nothing."
+        );
+    }
+    for line in [
+        "source urn:resmud:look:name:ghost",
+        "sink urn:resmud:verb:name:take ghost",
+        "sink urn:resmud:verb:name:drop ghost",
+    ] {
+        let refused = w.play(line).expect_err(line);
+        println!("{line}: {}", resmud::refusal(&refused));
+        assert!(resmud::is_plain(&resmud::refusal(&refused)), "{refused:?}");
+    }
+    // What is there still moves.
+    w.play("sink urn:resmud:verb:name:take lamp").unwrap();
+    assert_eq!(
+        w.play("source urn:resmud:character:id:alice:inventory")
+            .unwrap(),
+        "You carry the lamp. A brass lamp, dull with age."
+    );
+}
+
+/// A thing left out for want of a file is there as soon as a verb makes it: the look and the
+/// inventory were kept, and the write that creates the file makes both be worked out again.
+#[test]
+fn a_listed_thing_is_shown_once_its_file_is_made() {
+    let w = also_listing("ghost");
+    let before = w.play("source urn:resmud:look").unwrap();
+    assert!(!before.contains("ghost"), "{before}");
+    w.publish(
+        "haunt",
+        r#"(graph
+  (prefix (rm "https://iriref.org/resmud/core#") (rdfs "http://www.w3.org/2000/01/rdf-schema#"))
+  ((iri "urn:resmud:thing:id:ghost") a rm:Item)
+  ((iri "urn:resmud:thing:id:ghost") rdfs:label "ghost")
+  ((iri "urn:resmud:thing:id:ghost") rm:description "A pale ghost."))"#,
+    );
+    w.play("sink urn:resmud:verb:id:haunt lamp").unwrap();
+    assert!(w.file("thing/ghost.ttl").contains("ghost"));
+    let look = w.play("source urn:resmud:look").unwrap();
+    assert!(look.contains("You see the ghost. A pale ghost."), "{look}");
+    assert!(
+        look.contains("You carry the ghost. A pale ghost."),
+        "{look}"
+    );
+}

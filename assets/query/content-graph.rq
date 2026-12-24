@@ -1,23 +1,18 @@
-# The graphs a room's contents line reads, one name per line: the room's contents atom, the
-# atom of each thing it lists, each thing's customs in the room's
-# own realm (`?realm`, bound by `urn:resmud:query` from `urn:resmud:room:id:{room}:realm`), so
-# the line shows only what that realm admits (D-07), and each thing's face in that realm, so it
+# The graphs a room's contents line reads, one name per line: the room's contents atom, each
+# thing's customs in the room's own realm (`?realm`, bound by `urn:resmud:query` from
+# `urn:resmud:room:id:{room}:realm`), so the line shows only what that realm admits (D-07), and each thing's face in that realm, so it
 # is said in that realm's words (D-02). Run over the contents atom alone, so a room's contents
 # line hangs from that atom, the atoms of the things in it and those things' customs and faces,
 # never from the world.
 #
 # The customs are read as the realm's listing of the thing (`…:listing:thing:id:{thing}`), which
-# says nothing for a thing that cannot be judged because of its own description, and such a
-# thing has no face either, so it is left out and the rest is still shown.
+# says nothing for a thing that cannot be judged because of its own description, or that has no
+# file, and such a thing has no face either, so it is left out and the rest is still shown. The
+# thing's own atom is not listed: nothing is said from it directly, and a missing one would
+# refuse the whole line.
 PREFIX rms: <https://iriref.org/resmud/space#>
 SELECT ?line ?subject ?realm WHERE {
   { BIND(CONCAT(STR(?subject), ":content") AS ?line) }
-  UNION
-  {
-    ?subject rms:contains ?thing .
-    FILTER(STRSTARTS(STR(?thing), "urn:resmud:thing:id:"))
-    BIND(STR(?thing) AS ?line)
-  }
   UNION
   {
     ?subject rms:contains ?thing .
